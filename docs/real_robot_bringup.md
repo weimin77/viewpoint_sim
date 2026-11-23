@@ -1,5 +1,25 @@
 # 真机接入指南
 
+## 当前可用的接入入口
+
+离线规划入口是 `viewpoint_sim.planner.plan_view`。在调用前用现场数据完成关节映射，
+把按模型关节顺序排列的弧度值作为 `q_start` 传入。该函数返回目标关节角、离散路径或拒绝原因，
+碰撞和预览查询会改变传入的离线模型状态。路径点还需要结合控制器的插值和轨迹能力验证。
+
+在装有相应 SDK 的工位电脑上，可以从项目根目录分别探测 RoboFlow TCP 和 RealSense。
+两个选项也可以一起使用。用现场 IP 和相机序列号替换下方变量。
+
+```bash
+.venv/bin/python scripts/probe_hardware.py --robot-host "$ROBOT_IP" --output outputs/probe_robot
+.venv/bin/python scripts/probe_hardware.py --camera-serial "$CAMERA_SERIAL" --output outputs/probe_rgbd
+```
+
+机械臂探测只读取 SDK 关节角，结果保存在 `metadata.json`，便于核对关节映射。相机探测另外保存
+`rgbd.npz`，包括原始 RGB、原始深度和对齐深度。相机元数据包含实际流参数、畸变、流间外参、
+深度比例和设备帧时间戳。两路探测各有独立的接收时间，可用于静态检查。
+
+---
+
 这份文档回答一个问题：**这套仿真里的算法，拿到真机上还成立吗？哪里必须重做？**
 
 结论先说：**算法层可迁移，标定层必须重做。** 具体是哪些、为什么、怎么验，下面逐条给出，并且所有数字都是在本工程实测得到的。

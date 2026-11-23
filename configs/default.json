@@ -314,7 +314,7 @@
   "engine": "mujoco",
   "schema_version": 2,
   "postprocess": {
-    "crop_mode": "none",
+    "crop_mode": "tray_roi",
     "crop_padding_px": 10
   }
 }

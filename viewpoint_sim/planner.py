@@ -1,4 +1,5 @@
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 import json
@@ -14,11 +15,92 @@ from .diversity import duplicate_reason
 from .pose_generation import candidate_pose
 from .report import make_report
 from .run_statistics import build_summary, height_row, view_ids_ranked_by_ratio
-from .motion import plan, interpolate
+from .motion import plan
+
+
+@dataclass
+class ViewPlan:
+    q_target_rad: np.ndarray
+    path_q_rad: list[list[float]]
+    ik: dict
+
+
+def plan_view(world, q_start, T_BC_target, height_index, ik_rng, path_rng, *,
+              height_axes=(), all_axes=(), preview=None):
+    """Plan from measured or simulated joint angles in model order (radians).
+
+    Returns (ViewPlan or None, rejection reason or None, diagnostic fields).
+    The offline model's state may change during collision and preview queries.
+    An optional simulation preview returns (reason, diagnostics) for a pose
+    that passed geometry and path checks. Planning never executes a path.
+    """
+    cfg = world.cfg
+    q_start = np.asarray(q_start, dtype=float)
+    if q_start.shape != world.kin.lower.shape or not np.isfinite(q_start).all():
+        raise ValueError("Expected finite starting joint angles in model order")
+    T_BC_target = np.asarray(T_BC_target, dtype=float)
+    if T_BC_target.shape != (4, 4) or not np.isfinite(T_BC_target).all():
+        raise ValueError("Expected a finite 4x4 target camera pose")
+    if not 0 <= height_index < len(cfg["sampling"]["heights_above_tray_m"]):
+        raise ValueError("Height index is outside the configured sampling layers")
+
+    collision = world.collision(q_start)
+    if collision:
+        return None, "invalid_start", {"collision_detail": collision}
+
+    _, reason = feasibility_check(cfg, T_BC_target, height_index)
+    if reason is None:
+        reason = duplicate_reason(cfg, T_BC_target[:3, 2], height_axes, all_axes)
+    if reason is not None:
+        return None, reason, {}
+
+    diagnostics = {}
+    reason = "ik_or_singularity"
+    solutions = world.kin.solve(T_BC_target @ inv(world.mount), q_start, ik_rng, cfg["robot"])
+    for q_goal, ik in solutions:
+        collision = world.collision(q_goal)
+        if collision:
+            reason = collision.split(":")[0]
+            diagnostics["collision_detail"] = collision
+            continue
+        path = plan(world, q_start, q_goal, path_rng)
+        if path is None:
+            reason = "path_not_found"
+            continue
+
+        world.set_q(q_goal)
+        T_BC_predicted = world.camera_pose()
+        _, geo_error = feasibility_check(cfg, T_BC_predicted, height_index)
+        if geo_error:
+            reason = "actual_" + geo_error
+            continue
+        reason = duplicate_reason(cfg, T_BC_predicted[:3, 2], height_axes, all_axes)
+        if reason is not None:
+            continue
+        if preview is not None:
+            reason, preview_details = preview(T_BC_predicted)
+            diagnostics.update(preview_details)
+            if reason is not None:
+                continue
+        return ViewPlan(q_goal, path, ik), None, diagnostics
+    return None, reason, diagnostics
 
 
 def execute_path(world, path):
     return world.execute(path)
+
+
+def _preview_capture(world, pose):
+    capture = inspect_capture(world, pose)
+    failures = capture["failures"]
+    if failures:
+        return failures[0], {"capture_failures": failures, "quality": capture["metrics"]}
+    return None, {}
+
+
+def _write_candidate(log, state):
+    log.write(json.dumps(state, ensure_ascii=False) + "\n")
+    log.flush()
 
 
 def run(world, output):
@@ -52,58 +134,45 @@ def run(world, output):
                 eye = eye.tolist()
                 actual_height = base_height + jitter
                 state = dict(id=candidate_id,base_height_above_tray_m=h,height_above_tray_m=actual_height,z_jitter_m=jitter,eye_B_m=eye)
-                geometry, reason = feasibility_check(cfg,target,height_index)
-                capture, solution, path, ik_quality = None,None,None,None
-                if reason is None:
-                    # Early duplicate rejection has the same set semantics, avoids costly IK/rendering.
-                    reason = duplicate_reason(cfg, target[:3, 2], axes, all_axes)
-                if reason is None:
-                    solutions = world.kin.solve(target@inv(world.mount),current,ik_rng,cfg["robot"])
-                    reason = "ik_or_singularity"
-                    for q, info in solutions:
-                        collision = world.collision(q)
-                        if collision:
-                            reason = collision.split(":")[0]
-                            state["collision_detail"] = collision
-                            continue
-                        candidate_path = plan(world,current,q,path_rng)
-                        if candidate_path is None:
-                            reason = "path_not_found"
-                            continue
-                        world.set_q(q)
-                        actual = world.camera_pose()
-                        actual_geometry,geo_error = feasibility_check(cfg,actual,height_index)
-                        if geo_error:
-                            reason = "actual_"+geo_error
-                            continue
-                        reason = duplicate_reason(cfg, actual[:3,2], axes, all_axes)
-                        if reason is not None:
-                            continue
-                        cap = inspect_capture(world,actual)
-                        if cap["failures"]:
-                            reason = cap["failures"][0]
-                            state["capture_failures"] = cap["failures"]
-                            state["quality"] = cap["metrics"]
-                            continue
-                        reason = None
-                        capture, solution, path, ik_quality = cap,q,candidate_path,info
-                        geometry = actual_geometry
-                        break
+                view_plan, reason, diagnostics = plan_view(
+                    world, current, target, height_index, ik_rng, path_rng,
+                    height_axes=axes, all_axes=all_axes,
+                    preview=lambda pose: _preview_capture(world, pose),
+                )
+                state.update(diagnostics)
+                # Planning queries use the same MuJoCo model as simulation execution.
+                world.set_q(current)
                 if reason is not None:
                     failures[reason] += 1
                     state.update(accepted=False,reason=reason)
-                    world.set_q(current)
                 else:
-                    # Execute from the last ACCEPTED pose, including across height changes.
-                    world.set_q(current)
-                    execution = execute_path(world,path)
-                    actual = world.camera_pose()
+                    path = view_plan.path_q_rad
+                    failure_reason = "execution_failed"
+                    try:
+                        execution = execute_path(world, path)
+                        failure_reason = "arrival_check_failed"
+                        actual = world.camera_pose()
+                        pe = float(np.linalg.norm(actual[:3, 3] - target[:3, 3]))
+                        re = float(np.degrees(Rotation.from_matrix(
+                            actual[:3, :3].T @ target[:3, :3]).magnitude()))
+                        if (pe > cfg["robot"]["ik_position_tolerance_m"]
+                                or re > cfg["robot"]["ik_rotation_tolerance_deg"]):
+                            failure_reason = "arrived_pose_out_of_tolerance"
+                            state.update(
+                                camera_position_error_m=pe, camera_rotation_error_deg=re,
+                                T_BC_actual=actual.tolist(), execution=execution,
+                            )
+                            raise RuntimeError("Arrived camera pose exceeds tolerance")
+                    except Exception as error:
+                        state.update(
+                            accepted=False, reason=failure_reason, error=str(error),
+                            q_start_rad=path[0], q_end_rad=world.q.tolist(),
+                            q_target_rad=view_plan.q_target_rad.tolist(), path_q_rad=path,
+                            T_BC_target=target.tolist(),
+                        )
+                        _write_candidate(log, state)
+                        raise
                     world.draw_view(actual)
-                    # Deterministic renderer at the arrived pose must agree with previewed quality.
-                    pe = float(np.linalg.norm(actual[:3,3]-target[:3,3]))
-                    re = float(np.degrees(Rotation.from_matrix(actual[:3,:3].T@target[:3,:3]).magnitude()))
-                    if pe > cfg["robot"]["ik_position_tolerance_m"] or re > cfg["robot"]["ik_rotation_tolerance_deg"]:
-                        raise RuntimeError("Arrived camera pose exceeds tolerance")
                     geometry, arrived_geometry_error = feasibility_check(cfg,actual,height_index)
                     capture = inspect_capture(world,actual)
                     if arrived_geometry_error or capture['failures']:
@@ -111,16 +180,15 @@ def run(world, output):
                         failures[reason] += 1
                         state.update(accepted=False,reason=reason,moved=True,q_start_rad=path[0],q_end_rad=world.q.tolist(),path_q_rad=path)
                         current = world.q.copy()
-                        log.write(json.dumps(state,ensure_ascii=False)+'\n')
-                        log.flush()
+                        _write_candidate(log, state)
                         continue
                     record = dict(id=candidate_id,height_index=height_index,base_height_above_tray_m=h,height_above_tray_m=actual_height,z_jitter_m=jitter,
                                   capture_mode="mujoco_"+cfg['motion']['execution_mode']+"_ideal_rgbd",engine="mujoco",robot_model=cfg['robot']['model'],execution=execution,seed=cfg["seed"],
                                   T_BC_target=target.tolist(),T_BC_actual=actual.tolist(),
                                   T_BF_target=(target@inv(world.mount)).tolist(),T_BF_actual=world.flange_pose().tolist(),
-                                  T_FC=world.mount.tolist(),q_actual_rad=world.q.tolist(),q_target_rad=solution.tolist(),path_q_rad=path,
+                                  T_FC=world.mount.tolist(),q_actual_rad=world.q.tolist(),q_target_rad=view_plan.q_target_rad.tolist(),path_q_rad=path,
                                   camera_position_error_m=pe,camera_rotation_error_deg=re,
-                                  ik=ik_quality,
+                                  ik=view_plan.ik,
                                   stages=["SAMPLE","GEOMETRY","IK","COLLISION","PATH","ARRIVE","CAPTURE","QUALITY","SAVE"])
                     folder = output/candidate_id
                     record = save_capture(folder,capture,record,geometry,cfg)
@@ -132,8 +200,7 @@ def run(world, output):
                     all_axes.append(actual[:3,2].copy())
                     state.update(accepted=True,reason="accepted",folder=candidate_id,tray_ratio=geometry["tray_ratio_raw"])
                     print(f"Height {h:.3f} m: accepted {count}/{s['target_per_height']} after {attempts} attempts",flush=True)
-                log.write(json.dumps(state,ensure_ascii=False)+"\n")
-                log.flush()
+                _write_candidate(log, state)
             heights.append(height_row(h, count, s["target_per_height"], attempts, failures))
             print(f"Height {h:.3f} m finished: {count}/{s['target_per_height']}; rejected {dict(failures)}",flush=True)
     summary = build_summary(cfg, heights, accepted, all_axes,

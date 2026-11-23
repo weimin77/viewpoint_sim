@@ -36,7 +36,11 @@ def verify(root):
             f=root/v['id'];mask=np.array(Image.open(f/'instance.png'));rgb=np.array(Image.open(f/'rgb.png'));depth=np.array(Image.open(f/'depth_mm.png'))
             assert mask.shape==rgb.shape[:2]==depth.shape
             assert np.array_equal(mask>0,np.array(Image.open(f/'food_mask.png'))>0)
-            if cfg['postprocess']['crop_mode']=='none':
+            if v.get('crop_error'):
+                assert cfg['postprocess']['crop_mode']=='tray_roi'
+                assert v['crop_error'] in ('invalid_crop_bounds','crop_would_remove_visible_food')
+                assert not list(f.glob('crop_*.png')) and v['crop_bbox_xyxy'] is None
+            elif cfg['postprocess']['crop_mode']=='none':
                 assert not list(f.glob('crop_*.png')) and v['crop_bbox_xyxy'] is None
             else:
                 x0,y0,x1,y1=v['crop_bbox_xyxy']

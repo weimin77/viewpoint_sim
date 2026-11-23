@@ -22,7 +22,7 @@
 - `outputs/demo/motion_preview.gif`：运动路径与相机画面的同步预览。**这个文件不是 `run` 生成的**，由 `replay --gif` 单独产出，见「生成预览动画」。
 - `outputs/jitter_and_crop/report.html`：启用 Z 扰动与可选裁剪的独立示例。
 
-报告自包含中文界面字体，不依赖联网脚本。默认未生成裁剪图时，裁剪按钮不可用。
+报告自包含中文界面字体，不依赖联网脚本。视点没有裁剪图时，裁剪按钮不可用。
 
 ## Ubuntu / WSL 启动
 
@@ -147,11 +147,11 @@ powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 | 路径 | 关节直连优先，失败时 RRT-Connect；每条边重新检查 |
 | 执行 | 可选运动学回放或 MuJoCo 位置伺服、物理步进、到位稳定判定 |
 | 数据 | RGB、米制深度、毫米深度 PNG、原始分辨率实例/二值 Mask |
-| 裁剪 | `none` 默认关闭；`tray_roi` 开启后另存同步裁剪副本 |
+| 裁剪 | `tray_roi` 默认另存同步裁剪副本，设为 `none` 可关闭 |
 | 可见性 | 由已知模型计算的诊断指标；默认 `report`，不强制无遮挡 |
 | 记录 | 实际光学位姿、法兰位姿、关节角、轨迹、基准高度、扰动量与执行状态 |
 
-裁剪开关与 Z 扰动默认值遵循后来修订的技术方案。跨高度去重默认关闭，高度内部仍保持最小夹角要求。
+默认启用裁剪，Z 扰动为 0。跨高度去重默认关闭，高度内部仍保持最小夹角要求。
 
 ## 修改场景与采集参数
 
@@ -167,7 +167,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 | Food ROI | X=[235,465]、Y=[-80,80]、Z=[95,165] mm，外扩 3 mm |
 | 默认采集高度 | 距托盘 261、360、420 mm；每高度 4 个视点 |
 | Z 扰动 | `sampling.z_jitter_m=0` |
-| 裁剪 | `postprocess.crop_mode="none"` |
+| 裁剪 | `postprocess.crop_mode="tray_roi"` |
 | 深度范围 | 光学 Z=[70,500] mm |
 | 图片边距 | 水平和竖直各 10% |
 | 图像深度有效率阈值 | 可见食材像素至少 98% 在配置量程内；理想渲染指标 |

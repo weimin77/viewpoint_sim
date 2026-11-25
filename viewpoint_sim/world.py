@@ -18,7 +18,7 @@ from . import collision, execution
 
 
 class World:
-    def __init__(self,cfg,gui=False,speed=1.0):
+    def __init__(self,cfg,gui=False,speed=1.0,*,viewer_factory=None):
         self.cfg,self.gui=cfg,gui
         # Playback pacing multiplier. It only divides wall-clock sleeps; no
         # recorded number (steps, poses, timings) depends on it.
@@ -53,10 +53,14 @@ class World:
             cfg['motion']['collision_margin_m'])
         self.renderers={}
         self.viewer=None
+        self._owns_viewer = viewer_factory is None
         self.set_q(cfg['robot']['home_q_rad'])
         if gui:
-            from mujoco import viewer as mjviewer
-            self.viewer=mjviewer.launch_passive(self.model,self.data,show_left_ui=False,show_right_ui=False)
+            if self._owns_viewer:
+                from mujoco import viewer as mjviewer
+                self.viewer=mjviewer.launch_passive(self.model,self.data,show_left_ui=False,show_right_ui=False)
+            else:
+                self.viewer=viewer_factory(self)
             self.viewer.cam.lookat[:]=[.28,0,.28]
             self.viewer.cam.distance=1.35
             self.viewer.cam.azimuth=145
@@ -180,7 +184,7 @@ class World:
     def close(self):
         for renderer in self.renderers.values():renderer.close()
         self.renderers.clear()
-        if self.viewer is not None:self.viewer.close()
+        if self.viewer is not None and self._owns_viewer:self.viewer.close()
 
     def __enter__(self):return self
     def __exit__(self,*_):self.close()

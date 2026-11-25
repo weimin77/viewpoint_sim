@@ -102,7 +102,7 @@ def _write_candidate(log, state):
     log.flush()
 
 
-def run(world, output):
+def run(world, output, *, poll=None, on_capture=None):
     output = Path(output)
     if output.exists() and any(output.iterdir()):
         raise FileExistsError(f"Output directory is not empty: {output}. Choose a new --output.")
@@ -122,6 +122,8 @@ def run(world, output):
         for height_index,h in enumerate(s["heights_above_tray_m"]):
             failures, count, attempts, axes = Counter(),0,0,[]
             while count < s["target_per_height"] and attempts < s["max_attempts_per_height"]:
+                if poll is not None:
+                    poll()
                 attempts += 1
                 candidate_id = f"h{height_index:02d}_c{attempts:04d}"
                 # Steps 1-2 live in pose_generation: planar sample + height +
@@ -198,6 +200,8 @@ def run(world, output):
                     state.update(accepted=True,reason="accepted",folder=candidate_id,tray_ratio=geometry["tray_ratio_raw"])
                     print(f"Height {h:.3f} m: accepted {count}/{s['target_per_height']} after {attempts} attempts",flush=True)
                 _write_candidate(log, state)
+                if state["accepted"] and on_capture is not None:
+                    on_capture(record, capture["rgb"])
             heights.append(height_row(h, count, s["target_per_height"], attempts, failures))
             print(f"Height {h:.3f} m finished: {count}/{s['target_per_height']}; rejected {dict(failures)}",flush=True)
     summary = build_summary(cfg, heights, accepted, all_axes,

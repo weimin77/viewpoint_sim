@@ -35,7 +35,8 @@ def _kinematic_view(world,motion,path,state,edge_duration):
     world.set_q(np.array(path[-1]))
 
 
-def replay(result,gui=True,gif=None,physics=False,speed=1.0,controls=True):
+def replay(result,gui=True,gif=None,physics=False,speed=1.0,controls=True, *,
+           poll=None,on_view=None,hold_open=True,viewer_factory=None):
     from .world import World
     from .motion import interpolate,path_free
     from .execution import edge_duration
@@ -52,21 +53,22 @@ def replay(result,gui=True,gif=None,physics=False,speed=1.0,controls=True):
         # A gif is a batch job: rendering is offscreen, so a window would only
         # sit there asking to be closed while the file is already being written.
         gui=False
-    state=Playback(speed)
+    state=Playback(speed,on_poll=poll)
     panel=Controls(state) if (gui and controls and not gif) else None
     if panel is not None and not panel.ok:
-        print('控制面板不可用（'+str(panel.error)+'），回放按 --speed 继续。',file=sys.stderr)
+        print(f'Replay controls unavailable ({panel.error}). Continuing at --speed.', file=sys.stderr)
         panel=None
     frames=[]
-    with World(cfg,gui=gui,speed=state.get_speed()) as world:
+    with World(cfg,gui=gui,speed=state.get_speed(),viewer_factory=viewer_factory) as world:
         world.speed_source=state.get_speed
         state.stop_check=lambda:_running(world)
-        world.frame_hook=state.step if panel is not None else None
+        world.frame_hook=state.step if panel is not None or poll is not None else None
         try:
             while True:
                 state.start(len(views))
                 aborted=restarted=False
                 for index,view in enumerate(views):
+                    state.pump()
                     if not _running(world) or state.quit:aborted=True;break
                     path=view['path_q_rad']
                     if not path_free(world,path):raise RuntimeError('Replay path failed collision revalidation')
@@ -95,6 +97,8 @@ def replay(result,gui=True,gif=None,physics=False,speed=1.0,controls=True):
                         aborted=True;break
                     if panel is not None:
                         panel.poll()
+                    if on_view is not None:
+                        on_view(view)
                     if gif:
                         # Rendering a gif takes ~20 s; without this the command
                         # looks hung for the whole run.
@@ -114,8 +118,8 @@ def replay(result,gui=True,gif=None,physics=False,speed=1.0,controls=True):
                     # to finish: the button has to feel immediate.
                     state.take_reset()
                     continue
-                if aborted or world.viewer is None:break
-                # Playback is done; keep the window alive so 重放 still works.
+                if aborted or world.viewer is None or not hold_open:break
+                # Keep the window alive so Replay still works.
                 state.finish()
                 again=False
                 while _running(world):
@@ -135,6 +139,10 @@ def replay(result,gui=True,gif=None,physics=False,speed=1.0,controls=True):
 def main(argv=None):
     p=argparse.ArgumentParser(description='MuJoCo + myCobot Pro 630 constrained viewpoint simulation')
     sub=p.add_subparsers(dest='command',required=True)
+    desktop=sub.add_parser('gui',help='Open the simulation desktop and camera preview')
+    desktop.add_argument('--config')
+    desktop.add_argument('--result',default='outputs/demo')
+    desktop.add_argument('--speed',type=float,default=4.0)
     run=sub.add_parser('run',help='Generate and capture new views')
     run.add_argument('--config');run.add_argument('--output',default='outputs/my_run')
     mode=run.add_mutually_exclusive_group();mode.add_argument('--gui',action='store_true');mode.add_argument('--headless',action='store_true')
@@ -153,6 +161,9 @@ def main(argv=None):
     view.add_argument('--config')
     a=p.parse_args(argv)
     try:
+        if a.command=='gui':
+            from .desktop import launch
+            return launch(config=a.config, result=a.result, speed=a.speed)
         if a.command=='replay':replay(a.result,not a.headless,a.gif,a.physics,a.speed,not a.no_controls);return 0
         from .world import World
         cfg=load_config(getattr(a,'config',None))

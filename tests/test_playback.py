@@ -5,7 +5,7 @@ import time
 import unittest
 from unittest import mock
 
-from viewpoint_sim import playback
+from viewpoint_sim import desktop, playback
 from viewpoint_sim.playback import MAX_SPEED, MIN_SPEED, Playback
 
 
@@ -57,38 +57,38 @@ class PlaybackTests(unittest.TestCase):
 
 
 class LabelTests(unittest.TestCase):
-    """The panel must not show tofu on a machine without CJK fonts."""
+    def test_desktop_and_camera_labels_are_english(self):
+        root, tk, ttk = mock.Mock(), mock.Mock(), mock.Mock()
+        with mock.patch.dict(os.environ, {"VIEWPOINT_LANG": "zh"}), \
+                mock.patch("tkinter.font.families", return_value=("Inter",)), \
+                mock.patch("tkinter.font.nametofont"):
+            app = desktop.SimulationDesktop(
+                root, tk, ttk, mock.Mock(), config=None, result="outputs/demo", speed=4
+            )
+        root.title.assert_called_once_with("Viewpoint Simulation")
+        tk.Toplevel.assert_not_called()
+        labels = {call.kwargs.get("text") for call in ttk.Label.call_args_list}
+        self.assertTrue({"MuJoCo Workcell", "Camera Preview", "Capture & Replay Paths"} <= labels)
+        buttons = {call.kwargs["text"]: call.kwargs["style"] for call in ttk.Button.call_args_list}
+        self.assertEqual(buttons["Run capture"], "Primary.TButton")
+        self.assertEqual(buttons["Replay"], "Secondary.TButton")
+        self.assertEqual(buttons["Stop"], "Stop.TButton")
+        ttk.Style.return_value.theme_use.assert_called_once_with("clam")
+        app.preview.image.configure.assert_called_once_with(
+            image="", text="Run capture or replay to see an image."
+        )
 
-    def _with_lang(self, value):
-        env = {k: v for k, v in os.environ.items() if k != 'VIEWPOINT_LANG'}
-        if value is not None:
-            env['VIEWPOINT_LANG'] = value
-        return mock.patch.dict(os.environ, env, clear=True)
-
-    def test_lang_env_forces_each_language(self):
-        with self._with_lang('zh'):
-            self.assertTrue(playback.using_chinese(None))
-        with self._with_lang('en'):
-            self.assertFalse(playback.using_chinese(None))
-
-    def test_detection_without_override_asks_the_font(self):
-        fake = mock.Mock()
-        fake.measure.return_value = 0                  # no glyphs -> tofu
-        with self._with_lang(None), \
-                mock.patch('tkinter.font.nametofont', return_value=fake):
-            self.assertFalse(playback.using_chinese(None))
-        fake.measure.return_value = 24                 # glyphs present
-        with self._with_lang(None), \
-                mock.patch('tkinter.font.nametofont', return_value=fake):
-            self.assertTrue(playback.using_chinese(None))
-
-    def test_ascii_labels_contain_no_cjk(self):
-        for value in playback.TEXT_EN.values():
-            self.assertFalse([c for c in value if '\u4e00' <= c <= '\u9fff'],
-                             f'{value!r} contains CJK')
-
-    def test_both_label_sets_define_the_same_keys(self):
-        self.assertEqual(set(playback.TEXT_EN), set(playback.TEXT_ZH))
+    def test_replay_controls_labels_are_english(self):
+        root = mock.Mock()
+        with mock.patch.dict(os.environ, {"VIEWPOINT_LANG": "zh"}), \
+                mock.patch("tkinter.Tk", return_value=root), \
+                mock.patch("tkinter.Frame"), mock.patch("tkinter.Label"), \
+                mock.patch("tkinter.Scale"), mock.patch("tkinter.Button") as button:
+            controls = playback.Controls(Playback())
+        self.assertTrue(controls.ok)
+        root.title.assert_called_once_with("Replay controls")
+        labels = {call.kwargs["text"] for call in button.call_args_list}
+        self.assertEqual(labels, {"Replay (R)", "Pause (Space)", "Quit (Esc)"})
 
 
 class StepTests(unittest.TestCase):

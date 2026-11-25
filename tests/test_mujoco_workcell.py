@@ -1,15 +1,19 @@
 import copy,json,tempfile,unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 import numpy as np
 from PIL import Image
+from viewpoint_sim.cli import replay
+from viewpoint_sim.desktop import SceneViewport
 from viewpoint_sim.config import load_config,ROOT,validate_config,mount_transform
 from viewpoint_sim.geometry import look_at,inv,project,box_vertices,image_contains,angle_deg
 from viewpoint_sim.world import World
 from viewpoint_sim.motion import edge_free, path_free
 from viewpoint_sim.acquisition import inspect_capture,save_capture
 from viewpoint_sim.feasibility import check as feasibility_check, check_detailed
-from viewpoint_sim.planner import plan_view
+from viewpoint_sim.planner import plan_view, run
 from viewpoint_sim.pose_generation import candidate_pose, look_at_pose
 from viewpoint_sim.diversity import duplicate_reason
 from real_viewpoint_planning.viewpoint_planning import diversity as shared_diversity
@@ -120,6 +124,60 @@ class MuJoCoWorldTests(unittest.TestCase):
         self.assertEqual(rgb.shape,(360,640,3));self.assertEqual(z.shape,ids.shape)
         self.assertAlmostEqual(float(z[180,320]),.36,places=4)
         self.assertTrue(all((ids==body).sum()>100 for body in w.food_ids))
+
+    def test_capture_and_replay_publish_the_saved_view(self):
+        cfg = copy.deepcopy(self.cfg)
+        sampling = cfg["sampling"]
+        sampling["heights_above_tray_m"] = sampling["heights_above_tray_m"][:1]
+        sampling["tray_min_ratio_by_height"] = sampling["tray_min_ratio_by_height"][:1]
+        sampling["target_per_height"] = 1
+        captured, replayed = [], []
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+
+            def on_capture(record, rgb):
+                view_id = record["id"]
+                with Image.open(folder / view_id / "rgb.png") as saved:
+                    np.testing.assert_array_equal(rgb, np.asarray(saved))
+                self.assertIn(view_id, (folder / "candidates.jsonl").read_text())
+                captured.append(view_id)
+
+            with World(cfg) as world:
+                summary = run(world, folder, on_capture=on_capture)
+            self.assertTrue(summary["complete"])
+            viewport = SceneViewport(Mock(), Mock(), Mock())
+            try:
+                with patch("viewpoint_sim.desktop._show_image") as show, patch("viewpoint_sim.cli.time.sleep"):
+                    replay(folder, speed=8, controls=False, hold_open=False,
+                           viewer_factory=viewport.attach, on_view=lambda view: replayed.append(view["id"]))
+                    self.assertTrue(show.called)
+            finally:
+                viewport.close()
+            self.assertEqual(len(captured), 1)
+            self.assertEqual(replayed, captured)
+
+    def test_embedded_workcell_view_renders_and_moves_camera(self):
+        viewport = SceneViewport(Mock(), Mock(), Mock())
+        viewport.image.winfo_height.return_value = 480
+        try:
+            with patch("viewpoint_sim.desktop._show_image") as show:
+                with World(self.cfg, gui=True, viewer_factory=viewport.attach) as world:
+                    self.assertIs(world.viewer, viewport)
+                    first_image = np.asarray(show.call_args.args[1])
+                    self.assertEqual(first_image.shape, (480, 720, 3))
+                    q = world.q
+                    viewport._set_pointer(SimpleNamespace(x=100, y=100))
+                    viewport._drag(SimpleNamespace(x=125, y=110), pan=False)
+                    self.assertFalse(np.array_equal(first_image, show.call_args.args[1]))
+                    distance = viewport.cam.distance
+                    viewport._zoom(1)
+                    self.assertLess(viewport.cam.distance, distance)
+                    np.testing.assert_array_equal(world.q, q)
+                self.assertTrue(viewport.is_running())
+                viewport.sync(force=True)
+        finally:
+            viewport.close()
+        self.assertFalse(viewport.is_running())
 
     def test_off_center_camera_intrinsics(self):
         w=self.world;c=copy.deepcopy(self.cfg['camera']['rgb']);c.update(cx=280.,cy=155.)

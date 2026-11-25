@@ -632,7 +632,7 @@ raise RuntimeError('Position servo did not reach the configured settling criteri
 
 暂停循环还要知道「我在驱动的那个窗口是否还在」。`Playback.stop_check` 由回放循环设成 `_running(world)`；不检查的话，暂停时关掉三维窗口会永久阻塞——面板还开着，`quit` 永远不会被置位，只能 Ctrl+C。
 
-**控件文字要探测再决定语言。** 中文标签在没有 CJK 字体的机器上会变成空方块，而 Tk 无法自救：Tk 9.0.4 在这里的 `::tk::pkgconfig get fontsystem` 是 `x11`，只能访问服务器端位图字体（`tkfont.families()` 只有 `fixed` 一项），读不到任何 TTF，所以装 `fonts-noto-cjk` 也没用。`using_chinese()` 就一句 `tkfont.nametofont('TkDefaultFont').measure('回放') > 0`——没有字形时测量值为 0，有字体时是字号的若干倍。据此在 `TEXT_ZH` / `TEXT_EN` 之间选择，窗口标题一并切换，`VIEWPOINT_LANG` 可强制覆盖。
+**桌面窗口和回放控件使用英文。** 主窗口、相机预览和回放控件使用英文标签，适用于没有中文字体的 Tk 环境。
 
 ---
 

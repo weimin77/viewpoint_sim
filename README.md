@@ -33,6 +33,9 @@
 ```bash
 bash scripts/setup.sh
 
+# 打开桌面采集、回放和相机画面窗口
+.venv/bin/python -m viewpoint_sim gui
+
 # 交互式 MuJoCo 三维回放；结束后关闭窗口
 .venv/bin/python -m viewpoint_sim replay --result outputs/demo
 
@@ -56,29 +59,26 @@ bash scripts/setup.sh
 .venv/bin/python -m viewpoint_sim replay --result outputs/demo --physics  # 位置伺服，约 13 秒
 ```
 
+### 桌面采集窗口
+
+桌面界面上方是采集和回放按钮，左侧是可交互的 **MuJoCo Workcell**，右侧是 **Camera Preview** 和配置路径。左键拖动旋转、右键拖动平移、滚轮缩放。点击 **Run capture** 后，每保存一个通过验收的视点，右侧预览就更新为该次采集的原始 RGB。默认配置和输出目录可留空，输出会自动写入 `outputs/desktop_*`。采集结束后，回放目录会切换到本次结果。也可以选已有的结果目录，点击 **Replay** 让机械臂重走路径，同时依次查看保存的相机画面。
+
+点击 **Stop** 会中止当前任务。停止采集前已写入的单视点文件仍可查看，完整的回放索引在采集正常结束后生成。桌面模式需要 Tkinter 和可用的本地图形会话。
+
 ### 回放控制窗口
 
 `replay`（带窗口时）会另开一个小窗口，提供：
 
 | 控件 | 作用 |
 |---|---|
-| 速度滑块 | `0.25×` ~ `8×`，**拖动即时生效**，正在跑的动作当场变速 |
-| 重放 (R) | 从头再播一遍；播完后停在窗口里等待，随时可重放 |
-| 暂停 (空格) | 冻结在当前位置（两种执行模式都支持） |
-| 退出 (Esc) | 结束回放并关闭两个窗口 |
+| Speed | `0.25×` ~ `8×`，**拖动即时生效**，正在跑的动作当场变速 |
+| Replay (R) | 从头再播一遍；播完后停在窗口里等待，随时可重放 |
+| Pause (Space) | 冻结在当前位置（两种执行模式都支持） |
+| Quit (Esc) | 结束回放并关闭两个窗口 |
 
 之所以是「另一个窗口」而不是画在 MuJoCo 窗口里：MuJoCo 的 `viewer.Handle` 只暴露 `cam`/`opt`/`user_scn`/`set_texts`，**没有任何按钮或滑块的 Python 接口**，除非自己写一个 C 查看器插件。两个窗口由同一线程驱动（Tk 用 `root.update()` 在回放循环里泵事件，不另起线程），所以 GLFW 和 Tcl 不会互相干扰。
 
 无显示器或系统缺少 Tk 时，控件窗口自动跳过并在 stderr 说明，回放按 `--speed` 继续。想强制关掉它用 `--no-controls`。
-
-控件文字默认中文，但会先探测当前环境能否渲染中文字形：**不能就自动改用英文**，标题一起换。之所以必须探测，是因为两件事都可能发生——系统没装 CJK 字体，或者 Tk 只连到核心 X11 字体（`::tk::pkgconfig get fontsystem` 返回 `x11`，此时 Tk 完全读不到 TTF，装字体也无效）。这种情况下中文会显示成空方块。
-
-强制指定语言：
-
-```bash
-VIEWPOINT_LANG=zh .venv/bin/python -m viewpoint_sim replay --result outputs/demo
-VIEWPOINT_LANG=en .venv/bin/python -m viewpoint_sim replay --result outputs/demo
-```
 
 安装脚本默认创建 Python 3.12 环境，并使用清华 PyPI 镜像与 120 秒读取超时。可以自行指定其他源：
 

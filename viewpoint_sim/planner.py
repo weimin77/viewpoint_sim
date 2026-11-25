@@ -6,11 +6,10 @@ import json
 import time
 import numpy as np
 from PIL import Image
-from scipy.spatial.transform import Rotation
 from .acquisition import inspect_capture, save_capture
 from .comparison import compare_heights
 from .feasibility import check as feasibility_check
-from .geometry import inv
+from .geometry import inv, pose_error_between
 from .diversity import duplicate_reason
 from .pose_generation import candidate_pose
 from .report import make_report
@@ -152,9 +151,7 @@ def run(world, output):
                         execution = execute_path(world, path)
                         failure_reason = "arrival_check_failed"
                         actual = world.camera_pose()
-                        pe = float(np.linalg.norm(actual[:3, 3] - target[:3, 3]))
-                        re = float(np.degrees(Rotation.from_matrix(
-                            actual[:3, :3].T @ target[:3, :3]).magnitude()))
+                        pe, re = pose_error_between(actual, target)
                         if (pe > cfg["robot"]["ik_position_tolerance_m"]
                                 or re > cfg["robot"]["ik_rotation_tolerance_deg"]):
                             failure_reason = "arrived_pose_out_of_tolerance"

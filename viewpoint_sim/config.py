@@ -1,18 +1,113 @@
-import copy,json
+import copy
+import json
 from pathlib import Path
+
 import numpy as np
+
+from real_viewpoint_planning.viewpoint_planning.config import sampling_with_defaults
+
 from .geometry import transform
 
 ROOT=Path(__file__).resolve().parents[1]
 if not (ROOT/'assets/mycobot_pro_630').is_dir():ROOT=Path(__file__).resolve().parent
 
+_DEFAULT_CONFIG_PATH = ROOT / "configs/default.json"
+_DEFAULTS = {
+    "units": "m_rad",
+    "engine": "mujoco",
+    "schema_version": 2,
+    "seed": 20261106,
+    "robot": {
+        "model": "myCobot Pro 630",
+        "urdf": "assets/mycobot_pro_630/mycobot_pro_630.urdf",
+        "srdf": "assets/mycobot_pro_630/mycobot.srdf",
+        "flange_link": "link6",
+        "ik_starts": 8,
+        "ik_position_tolerance_m": .0005,
+        "ik_rotation_tolerance_deg": .1,
+        "joint_limit_margin_rad": .01,
+        "min_scaled_jacobian_singular_value": .003,
+    },
+    "roi": {"margin_m": .003},
+    "motion": {
+        "edge_resolution_rad": .025,
+        "rrt_step_rad": .18,
+        "rrt_iterations": 500,
+        "replay_seconds_per_edge": .05,
+        "execution_mode": "position_control",
+        "timestep_s": .002,
+        "max_joint_speed_rad_s": .45,
+        "max_joint_accel_rad_s2": 1.0,
+        "settle_timeout_s": 4.0,
+        "settle_joint_error_rad": .0005,
+        "settle_velocity_rad_s": .003,
+        "settle_hold_s": .1,
+    },
+    "quality": {
+        "min_visible_fraction_per_food": .9,
+        "min_valid_depth_fraction": .98,
+        "min_food_pixels": 100,
+        "min_food_bbox_side_px": 6,
+        "crop_padding_px": 10,
+        "visibility_mode": "report",
+    },
+    "postprocess": {"crop_mode": "none", "crop_padding_px": 10},
+}
+
+
+def _read_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _merge(base, overrides):
+    """Overlay nested objects and replace arrays and scalar values."""
+    result = copy.deepcopy(base)
+    for key, value in overrides.items():
+        if isinstance(result.get(key), dict) and isinstance(value, dict):
+            result[key] = _merge(result[key], value)
+        else:
+            result[key] = copy.deepcopy(value)
+    return result
+
+
+def _expand_config(cfg):
+    if "extends" in cfg:
+        if cfg["extends"] != "default":
+            raise ValueError('extends must be "default"')
+        cfg = _merge(_read_json(_DEFAULT_CONFIG_PATH),
+                     {key: value for key, value in cfg.items() if key != "extends"})
+    cfg = _merge(_DEFAULTS, cfg)
+
+    cam = cfg["camera"]
+    aligned = cam.pop("aligned_to_rgb", False)
+    if type(aligned) is not bool:
+        raise ValueError("camera.aligned_to_rgb must be true or false")
+    if aligned:
+        if "depth" in cam or "T_CD" in cam:
+            raise ValueError("Use aligned_to_rgb or specify depth and T_CD")
+        cam["depth"] = copy.deepcopy(cam["rgb"])
+        cam["T_CD"] = np.eye(4, dtype=int).tolist()
+    elif "depth" not in cam or "T_CD" not in cam:
+        raise ValueError("Specify camera.depth and camera.T_CD, or use aligned_to_rgb")
+
+    roi = cfg["roi"]
+    if "tray_z_B_m" not in roi:
+        corners = np.asarray(roi["tray_corners_B"], dtype=float)
+        if corners.shape != (4, 3) or not np.isfinite(corners).all():
+            raise ValueError("Expected four finite 3D tray corners")
+        if np.ptp(corners[:, 2]) > .001:
+            raise ValueError("Specify roi.tray_z_B_m when corner heights span more than 1 mm")
+        roi["tray_z_B_m"] = float(corners[:, 2].mean())
+    cfg["sampling"] = sampling_with_defaults(cfg["sampling"])
+    return cfg
+
 
 def load_config(path=None):
-    cfg=json.loads((Path(path) if path else ROOT/'configs/default.json').read_text(encoding='utf-8'))
-    return validate_config(cfg)
+    return validate_config(_read_json(path if path else _DEFAULT_CONFIG_PATH))
 
 
 def validate_config(cfg):
+    cfg = _expand_config(cfg)
     if cfg['units']!='m_rad' or cfg['engine']!='mujoco' or cfg['robot']['model']!='myCobot Pro 630':
         raise ValueError('Expected MuJoCo / myCobot Pro 630, lengths in meters and angles in radians')
     cam=cfg['camera']

@@ -8,6 +8,8 @@
 
 ## 想读懂代码
 
+相机候选采样、Look-at、ROI 投影、视点筛选和光轴去重共用 `real_viewpoint_planning/viewpoint_planning/` 下的实现。修改这些算法时请改这个目录，仿真命令和实机包都会使用。仿真场景参数在 `configs/`，实机标定与运动输出参数在 `real_viewpoint_planning/viewpoint_planning/config.json`。
+
 - **`docs/learning_guide.md`** —— 学习和深入理解用的主文档：阅读顺序（分 4 遍）、四个必须建立的心智模型、逐模块精读路线、8 个可动手验证的实验、10 个易踩的坑、调试路线图、术语表。
 - **`docs/simulation_architecture.md`** —— 实现机制参考：MJCF 生成、渲染管线、碰撞模型、运动模型的细节。
 - **`docs/real_robot_bringup.md`** —— 从仿真到真机：哪些能直接搬、哪些必须重新标定、怎么验（含实测的误差敏感度数据）。
@@ -22,7 +24,7 @@
 - `outputs/demo/motion_preview.gif`：运动路径与相机画面的同步预览。**这个文件不是 `run` 生成的**，由 `replay --gif` 单独产出，见「生成预览动画」。
 - `outputs/jitter_and_crop/report.html`：启用 Z 扰动与可选裁剪的独立示例。
 
-报告自包含中文界面字体，不依赖联网脚本。视点没有裁剪图时，裁剪按钮不可用。
+报告自包含中文界面字体，不依赖联网脚本。默认未生成裁剪图时，裁剪按钮不可用。
 
 ## Ubuntu / WSL 启动
 
@@ -147,15 +149,19 @@ powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 | 路径 | 关节直连优先，失败时 RRT-Connect；每条边重新检查 |
 | 执行 | 可选运动学回放或 MuJoCo 位置伺服、物理步进、到位稳定判定 |
 | 数据 | RGB、米制深度、毫米深度 PNG、原始分辨率实例/二值 Mask |
-| 裁剪 | `tray_roi` 默认另存同步裁剪副本，设为 `none` 可关闭 |
+| 裁剪 | `none` 默认关闭；`tray_roi` 开启后另存同步裁剪副本 |
 | 可见性 | 由已知模型计算的诊断指标；默认 `report`，不强制无遮挡 |
 | 记录 | 实际光学位姿、法兰位姿、关节角、轨迹、基准高度、扰动量与执行状态 |
 
-默认启用裁剪，Z 扰动为 0。跨高度去重默认关闭，高度内部仍保持最小夹角要求。
+裁剪开关与 Z 扰动默认值遵循后来修订的技术方案。跨高度去重默认关闭，高度内部仍保持最小夹角要求。
 
 ## 修改场景与采集参数
 
-默认文件为 `configs/default.json`，单位是米和弧度。建议先复制配置，再生成新输出。
+默认文件为 `configs/default.json`，长度用米，旋转参数按字段使用弧度或度。文件保留场景、相机标定和采样范围，加载时补齐普通采样、执行和质量参数。
+
+如果只想改少数参数，可以新建配置并写入 `"extends": "default"`，在对应节填写覆盖值。对象逐字段合并，数组整组替换，见 `configs/jitter_and_crop.json`。每次运行仍会把展开后的完整配置保存到结果目录，已有完整配置可继续加载。
+
+`camera.aligned_to_rgb: true` 用同一组内参模拟对齐的 RGB-D 流。省略 `roi.tray_z_B_m` 时，会从四角高度推导；四角 Z 跨度超过 1 mm 时需显式填写高度基准。
 
 | 配置项 | 默认示例 |
 |---|---|
@@ -167,7 +173,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 | Food ROI | X=[235,465]、Y=[-80,80]、Z=[95,165] mm，外扩 3 mm |
 | 默认采集高度 | 距托盘 261、360、420 mm；每高度 4 个视点 |
 | Z 扰动 | `sampling.z_jitter_m=0` |
-| 裁剪 | `postprocess.crop_mode="tray_roi"` |
+| 裁剪 | `postprocess.crop_mode="none"` |
 | 深度范围 | 光学 Z=[70,500] mm |
 | 图片边距 | 水平和竖直各 10% |
 | 图像深度有效率阈值 | 可见食材像素至少 98% 在配置量程内；理想渲染指标 |

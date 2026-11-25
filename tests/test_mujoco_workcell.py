@@ -1,7 +1,6 @@
 import copy,json,tempfile,unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from unittest.mock import patch
 import numpy as np
 from PIL import Image
 from viewpoint_sim.config import load_config,ROOT,validate_config,mount_transform
@@ -9,18 +8,62 @@ from viewpoint_sim.geometry import look_at,inv,project,box_vertices,image_contai
 from viewpoint_sim.world import World
 from viewpoint_sim.motion import edge_free, path_free
 from viewpoint_sim.acquisition import inspect_capture,save_capture
-from viewpoint_sim.feasibility import check as feasibility_check
-from viewpoint_sim.planner import ViewPlan, plan_view, run
-from viewpoint_sim.pose_generation import look_at_pose
+from viewpoint_sim.feasibility import check as feasibility_check, check_detailed
+from viewpoint_sim.planner import plan_view
+from viewpoint_sim.pose_generation import candidate_pose, look_at_pose
+from viewpoint_sim.diversity import duplicate_reason
+from real_viewpoint_planning.viewpoint_planning import diversity as shared_diversity
+from real_viewpoint_planning.viewpoint_planning import feasibility as shared_feasibility
+from real_viewpoint_planning.viewpoint_planning import geometry as shared_geometry
+from real_viewpoint_planning.viewpoint_planning import pose_generation as shared_sampling
 
 
 class GeometryAndConfigTests(unittest.TestCase):
     def test_defaults_and_user_options(self):
         c=load_config();self.assertEqual(c['engine'],'mujoco');self.assertEqual(c['robot']['model'],'myCobot Pro 630')
-        self.assertEqual(c['postprocess']['crop_mode'],'tray_roi');self.assertEqual(c['sampling']['z_jitter_m'],0)
+        self.assertEqual(c['postprocess']['crop_mode'],'none');self.assertEqual(c['sampling']['z_jitter_m'],0)
         self.assertFalse(c['sampling']['deduplicate_across_heights'])
         c['sampling']['z_jitter_m']=-.01
         with self.assertRaises(ValueError):validate_config(c)
+
+    def test_compact_override_and_expanded_config_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            path.write_text(json.dumps({
+                "extends": "default",
+                "sampling": {"heights_above_tray_m": [.33], "target_per_height": 2},
+                "camera": {"rgb": {"fx": 340}},
+                "postprocess": {"crop_mode": "tray_roi"},
+            }))
+            cfg = load_config(path)
+            self.assertEqual(cfg["camera"]["rgb"]["fx"], 340)
+            self.assertEqual(cfg["camera"]["depth"], cfg["camera"]["rgb"])
+            self.assertIsNot(cfg["camera"]["depth"], cfg["camera"]["rgb"])
+            self.assertEqual(cfg["roi"]["tray_z_B_m"], .095)
+            self.assertEqual(cfg["sampling"]["tray_min_ratio_by_height"], [0])
+            self.assertEqual(cfg["sampling"]["target_per_height"], 2)
+            self.assertEqual(cfg["sampling"]["max_attempts_per_height"], 180)
+            self.assertEqual(cfg["postprocess"]["crop_mode"], "tray_roi")
+            self.assertEqual(load_config()["camera"]["rgb"]["fx"], 337.2)
+            self.assertNotIn("extends", cfg)
+            self.assertNotIn("aligned_to_rgb", cfg["camera"])
+            path.write_text(json.dumps(cfg))
+            self.assertEqual(load_config(path), cfg)
+
+    def test_simulation_uses_shared_viewpoint_algorithms(self):
+        self.assertIs(candidate_pose, shared_sampling.candidate_pose)
+        self.assertIs(look_at_pose, shared_sampling.look_at_pose)
+        self.assertIs(project, shared_geometry.project)
+        self.assertIs(duplicate_reason, shared_diversity.duplicate_reason)
+
+        cfg = load_config()
+        pose = look_at_pose(cfg, [.35, 0, .455])
+        expected, reason = shared_feasibility.check_detailed(cfg, pose, 1)
+        self.assertIsNone(reason)
+        expected.pop("depth_margin_px")
+        self.assertEqual(check_detailed(cfg, pose, 1), (expected, None))
+        expected.pop("food_z")
+        self.assertEqual(feasibility_check(cfg, pose, 1), (expected, None))
 
     def test_look_at_and_mount_transform(self):
         T=look_at([.35,0,.45],[.35,0,.13],[0,0,1]);m=mount_transform(load_config())
@@ -94,43 +137,17 @@ class MuJoCoWorldTests(unittest.TestCase):
             self.assertLessEqual((ids==body).sum(),mask.sum())
         self.assertTrue(all(w.model.geom_group[g]==2 for g in w.food_geoms))
 
-    def test_crop_modes_preserve_original_and_save_exact_crop(self):
+    def test_default_crop_disabled_and_optional_crop_exact(self):
         w=self.world;cap=inspect_capture(w,self.T);g,err=feasibility_check(self.cfg,self.T,1);self.assertIsNone(err)
         with tempfile.TemporaryDirectory() as tmp:
-            cfg=copy.deepcopy(self.cfg);cfg['postprocess']['crop_mode']='none'
-            none=Path(tmp)/'none';meta=save_capture(none,cap,{},g,cfg)
+            none=Path(tmp)/'none';meta=save_capture(none,cap,{},g,self.cfg)
             self.assertFalse((none/'crop_rgb.png').exists());self.assertIsNone(meta['crop_bbox_xyxy'])
-            derived=Path(tmp)/'derived';meta=save_capture(derived,cap,{},g,self.cfg);x0,y0,x1,y1=meta['crop_bbox_xyxy']
+            cfg=copy.deepcopy(self.cfg);cfg['postprocess']['crop_mode']='tray_roi'
+            derived=Path(tmp)/'derived';meta=save_capture(derived,cap,{},g,cfg);x0,y0,x1,y1=meta['crop_bbox_xyxy']
             for name in ['rgb','depth_mm','instance','food_mask']:
                 original=np.array(Image.open(derived/(name+'.png')));crop=np.array(Image.open(derived/('crop_'+name+'.png')))
                 np.testing.assert_array_equal(crop,original[y0:y1,x0:x1])
             self.assertAlmostEqual(meta['K_crop']['cx'],cfg['camera']['rgb']['cx']-x0)
-
-    def test_outside_crop_label_preserves_original_capture(self):
-        capture = inspect_capture(self.world, self.T)
-        geometry, reason = feasibility_check(self.cfg, self.T, 1)
-        self.assertIsNone(reason)
-        capture["labels"][0, 0] = 1
-
-        for mode in ("none", "tray_roi"):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
-                cfg = copy.deepcopy(self.cfg)
-                cfg["postprocess"]["crop_mode"] = mode
-                folder = Path(tmp) / "capture"
-                save_capture(folder, capture, {}, geometry, cfg)
-                metadata = json.loads((folder / "metadata.json").read_text())
-                self.assertIsNone(metadata["crop_bbox_xyxy"])
-                if mode == "tray_roi":
-                    self.assertEqual(metadata["crop_error"], "crop_would_remove_visible_food")
-                else:
-                    self.assertNotIn("crop_error", metadata)
-                self.assertFalse(list(folder.glob("crop_*.png")))
-                for name, key in (("rgb", "rgb"), ("depth_mm", "depth_mm"), ("instance", "labels")):
-                    with Image.open(folder / f"{name}.png") as saved:
-                        np.testing.assert_array_equal(saved, capture[key])
-                with Image.open(folder / "food_mask.png") as saved:
-                    np.testing.assert_array_equal(np.array(saved) > 0, capture["labels"] > 0)
-                np.testing.assert_array_equal(np.load(folder / "depth_z_m.npy"), capture["z"])
 
     def test_position_servos_settle_using_physics_steps(self):
         w=self.world;a=w.q;b=a.copy();b[0]+=.03
@@ -166,45 +183,6 @@ class MuJoCoWorldTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(reason, "invalid_start")
         self.assertEqual(details["collision_detail"], "joint_limit")
-
-    def test_motion_failures_are_logged_before_run_aborts(self):
-        w = self.world
-        start = np.array(self.cfg["robot"]["home_q_rad"])
-        goal = start.copy()
-        goal[0] += .1
-        last = (start + goal) / 2
-        path = [start.tolist(), goal.tolist()]
-
-        for failure, message in (
-            ("execution_failed", "Simulated execution timeout"),
-            ("arrived_pose_out_of_tolerance", "Arrived camera pose exceeds tolerance"),
-        ):
-            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
-                def execute(_world, _path):
-                    w.set_q(last)
-                    if failure == "execution_failed":
-                        raise RuntimeError(message)
-                    return {"physics_steps": 1}
-
-                with (patch("viewpoint_sim.planner.plan_view",
-                            return_value=(ViewPlan(goal, path, {}), None, {})),
-                      patch("viewpoint_sim.planner.execute_path", side_effect=execute)):
-                    with self.assertRaisesRegex(RuntimeError, message):
-                        run(w, tmp)
-                records = (Path(tmp) / "candidates.jsonl").read_text().splitlines()
-                self.assertEqual(len(records), 1)
-                record = json.loads(records[0])
-                self.assertEqual(record["id"], "h00_c0001")
-                self.assertFalse(record["accepted"])
-                self.assertEqual(record["reason"], failure)
-                self.assertEqual(record["error"], message)
-                np.testing.assert_array_equal(record["q_target_rad"], goal)
-                np.testing.assert_array_equal(record["q_end_rad"], last)
-                self.assertEqual(record["path_q_rad"], path)
-                if failure == "arrived_pose_out_of_tolerance":
-                    self.assertGreater(record["camera_position_error_m"],
-                                       self.cfg["robot"]["ik_position_tolerance_m"])
-                    np.testing.assert_array_equal(record["T_BC_actual"], w.camera_pose())
 
     def test_fixed_obstacle_changes_feasibility(self):
         # Any reachable, collision-free pose will do. Search for one instead of

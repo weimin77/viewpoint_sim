@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "food-viewpoint-planning"
+version = "0.1.0"
+description = "Camera viewpoint proposals and geometric arrival screening for a food workcell"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26,<3", "scipy>=1.12,<2"]
+
+[tool.setuptools]
+packages = ["viewpoint_planning"]
+
+[tool.setuptools.package-data]
+viewpoint_planning = ["config.json"]

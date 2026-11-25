@@ -13,7 +13,7 @@ dependencies = ["mujoco==3.3.7", "numpy>=1.26,<3", "scipy>=1.12,<2", "Pillow>=10
 viewpoint-sim = "viewpoint_sim.cli:main"
 
 [tool.setuptools]
-packages = ["viewpoint_sim", "viewpoint_sim.assets", "viewpoint_sim.configs"]
+packages = ["viewpoint_sim", "viewpoint_sim.assets", "viewpoint_sim.configs", "real_viewpoint_planning.viewpoint_planning"]
 
 [tool.setuptools.package-dir]
 "viewpoint_sim.assets" = "assets"
@@ -22,3 +22,4 @@ packages = ["viewpoint_sim", "viewpoint_sim.assets", "viewpoint_sim.configs"]
 [tool.setuptools.package-data]
 "viewpoint_sim.assets" = ["mycobot_pro_630/*.urdf", "mycobot_pro_630/*.srdf", "mycobot_pro_630/*.obj", "mycobot_pro_630/*.json", "mycobot_pro_630/*.yaml", "mycobot_pro_630/LICENSE", "fonts/*.woff", "fonts/*.txt", "fonts/*.json"]
 "viewpoint_sim.configs" = ["*.json"]
+"real_viewpoint_planning.viewpoint_planning" = ["config.json"]

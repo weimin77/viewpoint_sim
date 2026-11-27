@@ -7,7 +7,7 @@ from tkinter import simpledialog
 import numpy as np
 from PIL import Image, ImageTk
 
-from .cloud_geometry import (
+from ..cloud_geometry import (
     MIN_Z_SPAN_MM, OrbitView, OrthographicView, box_handles, estimate_food_height,
     rectangle_corners, resize_bounds,
 )
@@ -44,7 +44,7 @@ class CloudView(tk.Canvas):
         self.scene = None
         self.axis = 1
         self.views = {}
-        self.mode = "food"
+        self.mode = None
         self.drawing_box = False
         self.notice = ""
         self.food = self.tray = self.tray_z = None
@@ -89,7 +89,7 @@ class CloudView(tk.Canvas):
         self.selected_pose = None
         self.start = self.pan_start = self.handle_drag = None
         self.preview_end = None
-        self.mode = "food"
+        self.mode = None
         self.drawing_box = False
         self.notice = ""
         self.configure(cursor="")
@@ -108,9 +108,9 @@ class CloudView(tk.Canvas):
             self.schedule_draw()
 
     def tool(self, mode, *, new_box=False):
+        self.cancel_drag()
         self.mode = mode
         self.drawing_box = new_box
-        self.start = self.handle_drag = self.preview_end = None
         self.notice = f"Drag an area to draw the {mode} box." if new_box else ""
         self.configure(cursor="crosshair" if new_box else "")
         self.draw()
@@ -118,6 +118,7 @@ class CloudView(tk.Canvas):
     def clear(self):
         self.scene = self.photo = self.display_xyz = self.display_colors = None
         self.food = self.tray = self.tray_z = None
+        self.mode = None
         self.food_z_confirmed = self.drawing_box = False
         self.food_z_manual = False
         self.notice = ""
@@ -128,13 +129,19 @@ class CloudView(tk.Canvas):
 
     def view(self, axis):
         if self.axis != axis:
+            self.cancel_drag()
             self.axis = axis
-            self.start = self.handle_drag = self.preview_end = None
             self.drawing_box = False
             self.notice = ""
             self.configure(cursor="")
             self.cloud_dirty = True
             self.resized()
+
+    def cancel_drag(self):
+        if self.handle_drag is not None:
+            handle, initial = self.handle_drag
+            setattr(self, "food" if handle.region == "food_z" else handle.region, initial)
+        self.start = self.handle_drag = self.preview_end = None
 
     def reset_view(self):
         size = self.size()
@@ -237,7 +244,7 @@ class CloudView(tk.Canvas):
             caption += f"   ·   {count} {'pose' if count == 1 else 'poses'}"
         self.draw_caption(16, 14, caption, anchor="nw")
         notice = self.notice
-        if not notice and self.food is not None and not self.food_z_confirmed:
+        if not notice and self.mode == "food" and self.food is not None and not self.food_z_confirmed:
             notice = "Food height needs confirmation. Adjust Top Z or Bottom Z in 3D or Side XZ."
         if notice:
             self.draw_caption(16, height - 14, notice, anchor="sw", wrap=width - 32)
@@ -305,20 +312,22 @@ class CloudView(tk.Canvas):
             self.create_oval(x-3, y-3, x+3, y+3, fill=color, outline="#151F2E")
 
     def handles(self):
+        if self.drawing_box:
+            return
         if self.axis is None:
-            if self.food is not None:
+            if self.mode == "food" and self.food is not None:
                 x, y = self.food[:, :2].mean(axis=0)
                 for index, z in enumerate(self.food[:, 2]):
                     yield Handle("food_z", index, np.array([x, y, z]))
             return
-        if self.food is not None:
+        if self.mode == "food" and self.food is not None:
             for index, xy in box_handles(self.food[:, [0, self.axis]]):
                 yield Handle("food", index, self.plane_xyz([xy])[0])
-        if self.axis == 1 and self.tray is not None:
+        if self.mode == "tray" and self.axis == 1 and self.tray is not None:
             bounds = np.stack([self.tray.min(axis=0), self.tray.max(axis=0)])
             for index, xy in box_handles(bounds):
                 yield Handle("tray", index, self.plane_xyz([xy])[0])
-        if self.axis == 2 and self.tray_z is not None:
+        if self.mode == "height" and self.axis == 2 and self.tray_z is not None:
             x = self.tray[:, 0].mean() if self.tray is not None else self.projection.center[0]
             yield Handle("tray_z", None, np.array([x, 0., self.tray_z]))
 
@@ -341,8 +350,6 @@ class CloudView(tk.Canvas):
 
     def draw_handles(self):
         size = HANDLE_RADIUS
-        if self.drawing_box:
-            return
         for handle, pixel in self.projected_handles():
             x, y = pixel
             color = FOOD_COLOR if handle.region in ("food", "food_z") else TRAY_COLOR
@@ -363,12 +370,11 @@ class CloudView(tk.Canvas):
             self.create_rectangle(*self.start, *self.preview_end, outline="#EAF2FB", tags="selection")
 
     def hit_handle(self, pixel):
-        preferred = {"food": "food", "tray": "tray", "height": "tray_z"}.get(self.mode)
         candidates = []
         for handle, position in self.projected_handles():
             distance = np.linalg.norm(position - pixel)
             if distance <= HANDLE_RADIUS + (7 if handle.region == "food_z" else 4):
-                candidates.append((distance + (0 if handle.region == preferred else 2), handle))
+                candidates.append((distance, handle))
             elif handle.region == "food_z":
                 bounds = self.height_label_bounds.get(handle.index)
                 x, y = pixel
@@ -378,40 +384,16 @@ class CloudView(tk.Canvas):
             return min(candidates, key=lambda entry: entry[0])[1]
         return None
 
-    def top_region_at(self, pixel):
-        candidates = []
-        for name, corners in (("food", None if self.food is None else self.food[:, :2]),
-                              ("tray", self.tray)):
-            if corners is None:
-                continue
-            points = self.pixels(self.plane_xyz(corners))
-            low, high = points.min(axis=0), points.max(axis=0)
-            padding = HANDLE_RADIUS
-            if np.any(pixel < low - padding) or np.any(pixel > high + padding):
-                continue
-            edge = min(np.abs(pixel - low).min(), np.abs(pixel - high).min())
-            area = np.prod(high - low)
-            score = (0, edge) if edge <= padding else (1, area)
-            candidates.append(((*score, name != self.mode), name))
-        return min(candidates)[1] if candidates else None
-
     def press(self, event):
         if self.scene is None or self.projection is None:
             return
         self.focus_set()
         self.start = event.x, event.y
-        handle = None if self.drawing_box else self.hit_handle(self.start)
-        if self.axis == 2 and self.mode == "height" and handle is not None and handle.region != "tray_z":
-            handle = None
+        handle = self.hit_handle(self.start)
         if handle is not None:
             self.handle_drag = handle, self.region_snapshot(handle.region)
             if handle.region == "food_z":
                 self.configure(cursor="sb_v_double_arrow")
-        if self.axis == 1 and not self.drawing_box:
-            region = handle.region if handle is not None else self.top_region_at(np.asarray(self.start))
-            if region is not None:
-                self.mode = region
-                self.schedule_draw()
 
     def edit_height_value(self, event):
         if self.scene is None or self.axis is not None or self.projection is None:
@@ -419,7 +401,7 @@ class CloudView(tk.Canvas):
         handle = self.hit_handle((event.x, event.y))
         if handle is None or handle.region != "food_z":
             return
-        self.start = self.handle_drag = None
+        self.cancel_drag()
         self.configure(cursor="")
         index = handle.index
         bounds = self.food[:, 2].copy()
@@ -428,7 +410,7 @@ class CloudView(tk.Canvas):
             "Top Z (mm)" if index else "Bottom Z (mm)",
             initialvalue=float(bounds[index]), parent=self,
         )
-        if value is not None and np.isfinite(value):
+        if self.mode == "food" and value is not None and np.isfinite(value):
             if (index == 0 and value >= bounds[1]) or (index == 1 and value <= bounds[0]):
                 self.error("Bottom Z must be lower than Top Z")
             else:

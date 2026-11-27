@@ -18,4 +18,4 @@ pro630-control = "pro630_control.__main__:main"
 pro630-workstation = "pro630_control.desktop:main"
 
 [tool.setuptools]
-packages = ["pro630_control"]
+packages = ["pro630_control", "pro630_control.workstation"]

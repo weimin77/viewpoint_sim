@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from pro630_control.cloud_geometry import OrbitView, OrthographicView
-from pro630_control.cloud_view import CloudView
+from pro630_control.workstation.cloud_view import CloudView
 
 
 SIZE = (640, 480)
@@ -127,17 +127,44 @@ class CloudInteractionTests(TestCase):
         np.testing.assert_allclose(self.view.food[:, 2], [80., 300.])
         self.assertTrue(self.view.food_z_confirmed)
 
-    def test_clicking_nested_existing_regions_selects_without_redrawing(self):
+    def test_clicking_another_region_does_not_switch_the_active_tool(self):
         self.view.food = np.array([[-35., -20., 12.], [35., 20., 40.]])
         self.view.tray = np.array([[-65., -48.], [65., -48.], [65., 48.], [-65., 48.]])
         food, tray = self.view.food.copy(), self.view.tray.copy()
         self.view.tool("tray")
-        self.drag([10., 8., 0.], 25, -18)
-        self.assertEqual(self.view.mode, "food")
-        self.drag([34., 48., 0.], -25, 18)
+        self.drag([35., 20., 0.], 25, -18)
         self.assertEqual(self.view.mode, "tray")
         np.testing.assert_array_equal(self.view.food, food)
         np.testing.assert_array_equal(self.view.tray, tray)
+        self.view.changed.assert_not_called()
+
+    def test_locking_roi_restores_unfinished_drag(self):
+        self.view.food = np.array([[-35., -20., 12.], [35., 20., 40.]])
+        food = self.view.food.copy()
+        x, y = self.view.pixels([[35., 20., 0.]])[0]
+        self.view.press(SimpleNamespace(x=x, y=y))
+        self.view.drag(SimpleNamespace(x=x + 25, y=y - 18))
+        self.assertGreater(self.view.food[1, 0], food[1, 0])
+        self.view.tool(None)
+        self.view.release(SimpleNamespace(x=x + 25, y=y - 18))
+        np.testing.assert_array_equal(self.view.food, food)
+        self.view.changed.assert_not_called()
+
+    def test_locked_orbit_rotates_without_editing_height(self):
+        self.view.food = np.array([[310., -80., 140.], [415., 55., 215.]])
+        self.view.axis = None
+        orbit = OrbitView.fit(LOW, HIGH, SIZE)
+        self.view.views[None] = orbit
+        _, top_position = list(self.view.projected_handles())[1]
+        food, orientation = self.view.food.copy(), orbit.orientation.copy()
+        self.view.tool(None)
+        self.assertEqual(list(self.view.projected_handles()), [])
+        self.drag_from(top_position, 0., -30.)
+        np.testing.assert_array_equal(self.view.food, food)
+        self.assertFalse(np.allclose(orientation, orbit.orientation))
+        with patch("pro630_control.workstation.cloud_view.simpledialog.askfloat") as prompt:
+            self.view.edit_height_value(SimpleNamespace(x=top_position[0], y=top_position[1]))
+        prompt.assert_not_called()
         self.view.changed.assert_not_called()
 
     def test_existing_food_box_remains_intact_when_dragging_away_from_side_handles(self):
@@ -221,7 +248,7 @@ class CloudInteractionTests(TestCase):
         self.view.views[None] = OrbitView.fit(*self.view.food, SIZE)
         (_, _), (_, (x, y)) = list(self.view.projected_handles())
         self.view.height_label_bounds[1] = (x + 10, y - 10, x + 120, y + 10)
-        with patch("pro630_control.cloud_view.simpledialog.askfloat", return_value=.45) as prompt:
+        with patch("pro630_control.workstation.cloud_view.simpledialog.askfloat", return_value=.45) as prompt:
             self.view.edit_height_value(SimpleNamespace(x=x + 90, y=y))
         self.assertEqual(prompt.call_args.kwargs["initialvalue"], 1.1)
         self.assertEqual(self.view.food[1, 2], .45)
@@ -250,7 +277,7 @@ class CloudInteractionTests(TestCase):
         previous = self.view.tray.copy()
 
         self.view.axis = 2
-        self.view.mode = "food"
+        self.view.tool("height")
         self.view.tray_z = 52.
         self.drag([self.view.tray[:, 0].mean(), 0., 52.], 24, -16)
         self.assertEqual(self.view.tray_z, 60.)

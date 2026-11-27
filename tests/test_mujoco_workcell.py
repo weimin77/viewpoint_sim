@@ -147,7 +147,7 @@ class MuJoCoWorldTests(unittest.TestCase):
             self.assertTrue(summary["complete"])
             viewport = SceneViewport(Mock(), Mock(), Mock())
             try:
-                with patch("viewpoint_sim.desktop._show_image") as show, patch("viewpoint_sim.cli.time.sleep"):
+                with patch("viewpoint_sim.widgets._show_image") as show, patch("viewpoint_sim.replay.time.sleep"):
                     replay(folder, speed=8, controls=False, hold_open=False,
                            viewer_factory=viewport.attach, on_view=lambda view: replayed.append(view["id"]))
                     self.assertTrue(show.called)
@@ -160,7 +160,7 @@ class MuJoCoWorldTests(unittest.TestCase):
         viewport = SceneViewport(Mock(), Mock(), Mock())
         viewport.image.winfo_height.return_value = 480
         try:
-            with patch("viewpoint_sim.desktop._show_image") as show:
+            with patch("viewpoint_sim.widgets._show_image") as show:
                 with World(self.cfg, gui=True, viewer_factory=viewport.attach) as world:
                     self.assertIs(world.viewer, viewport)
                     first_image = np.asarray(show.call_args.args[1])

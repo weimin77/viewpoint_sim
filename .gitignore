@@ -4,4 +4,5 @@ __pycache__/
 build/
 *.egg-info/
 outputs/
+real_robot_control/robot_config.json
 real_robot_control/workstation.local.json

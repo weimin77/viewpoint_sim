@@ -1,0 +1,57 @@
+"""Execute a planned capture and persist frames with robot pose metadata."""
+
+from functools import partial
+import json
+
+import numpy as np
+
+from viewpoint_planning import matrix_to_euler_pose
+from viewpoint_planning.config import validate_config
+
+from ..camera import open_realsense, save_capture
+from ..controller import execute_connected
+from ..workcell import Rectification, stream_signature
+
+
+def collect(robot, serial, output, scene, raw_config, points, counts, publish, cancel):
+    cfg = validate_config(raw_config)
+    if output.exists():
+        raise FileExistsError(f"Capture output already exists: {output}")
+    rgb = cfg["camera"]["rgb"]
+    with open_realsense(serial, rgb_size=(rgb["width"], rgb["height"])) as camera:
+        metadata, _, _ = camera.capture()
+        signature = stream_signature(metadata)
+        if scene.camera is not None and (scene.camera["serial"] != metadata["serial"]
+                or not np.allclose(scene.camera["T_CD"], metadata["T_CD"], atol=1e-6)):
+            raise RuntimeError("Camera or its depth-to-color calibration changed; recapture the workcell")
+        rectified = Rectification(metadata["rgb"], target=rgb)
+        rectified.verify_food_coverage(points)
+        if cancel.is_set():
+            raise InterruptedError("Acquisition cancelled")
+        output.mkdir(parents=True)
+        plan = {
+            "config": raw_config, "counts_by_layer": counts,
+            "points": [{"id": point.id, "height_index": point.height_index,
+                        "T_BC_target": point.candidate.T_BC_target,
+                        "T_BF_target": point.candidate.T_BF_target,
+                        "controller_tcp_mm_deg": matrix_to_euler_pose(
+                            robot.settings.tcp_target(point), axes=robot.settings.axes,
+                            length_unit="mm", angle_unit="deg")}
+                       for point in points],
+        }
+        (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+
+        def capture(arrival):
+            metadata, images, _ = camera.capture()
+            if stream_signature(metadata) != signature:
+                raise RuntimeError("RealSense stream changed during acquisition")
+            display = rectified.apply(images["rgb"])
+            if rectified.maps is not None:
+                images["rgb_rectified"] = display
+                images["depth_rectified_z16"] = rectified.apply(images["depth_aligned_z16"], depth=True)
+                metadata["rgb_rectified"] = rectified.intrinsics
+            save_capture(output, arrival, metadata, images)
+            publish("image", (display, f"Saved {arrival.id}"))
+
+        return execute_connected(robot, points, cfg, on_capture=capture, cancel=cancel,
+                                 on_joints=partial(publish, "joints"))

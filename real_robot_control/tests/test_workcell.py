@@ -11,7 +11,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from pro630_control.controller import RoboFlow, Settings
-from pro630_control.cloud_view import pose_frustums
+from pro630_control.workstation.cloud_view import pose_frustums
 from pro630_control.workcell import Rectification, Scene, capture_scene, import_hand_eye, make_plan
 from test_controller import FakeClock, FakeElephantRobot
 from viewpoint_planning.config import DEFAULT_CONFIG_PATH, validate_config, mount_transform
@@ -96,7 +96,7 @@ class WorkcellTests(TestCase):
             self.assertAlmostEqual(camera_z, .095 + [.261, .36][point.height_index])
 
     def test_pose_summary_reports_when_small_sampling_bounds_leave_one_pose_per_layer(self):
-        from pro630_control.desktop import plan_summary
+        from pro630_control.workstation.app import plan_summary
 
         scene = SimpleNamespace(rectification=Rectification(RGB), planning_config=planning_config())
         layers = [(261., 3), (360., 3), (420., 3)]
@@ -152,7 +152,7 @@ class WorkcellTests(TestCase):
     def test_workstation_run_saves_each_verified_candidate_and_plan(self):
         try:
             import cv2  # noqa: F401
-            from pro630_control.desktop import _collect
+            from pro630_control.workstation.capture import collect
         except ImportError:
             self.skipTest("Requires the desktop extra and simulation assets")
         cfg, points, _ = prepared_plan(intrinsics={**RGB, "fx": 355, "fy": 350})
@@ -169,10 +169,10 @@ class WorkcellTests(TestCase):
         clock = FakeClock()
         events = []
         with TemporaryDirectory() as temp, (
-            patch("pro630_control.desktop.open_realsense", return_value=nullcontext(stream))
+            patch("pro630_control.workstation.capture.open_realsense", return_value=nullcontext(stream))
         ), patch.multiple("pro630_control.controller", monotonic=clock.monotonic, sleep=clock.sleep):
             output = Path(temp) / "capture"
-            arrivals = _collect(robot, "123", output, scene, cfg, points, [2, 3],
+            arrivals = collect(robot, "123", output, scene, cfg, points, [2, 3],
                                 lambda name, value: events.append(name), Event())
             self.assertEqual([arrival.id for arrival in arrivals], [point.id for point in points])
             self.assertEqual(events.count("image"), 5)
@@ -187,7 +187,7 @@ class WorkcellTests(TestCase):
             self.assertEqual(plan["points"][0]["T_BC_target"], points[0].candidate.T_BC_target)
 
     def test_incompatible_rgb_size_fails_before_walking(self):
-        from pro630_control.desktop import _collect
+        from pro630_control.workstation.capture import collect
 
         cfg, points, _ = prepared_plan()
         camera = {"serial": "123", "rgb": {**RGB, "width": 848}, "depth": RGB, "depth_aligned": RGB,
@@ -196,11 +196,11 @@ class WorkcellTests(TestCase):
         stream = Mock()
         stream.capture.return_value = (camera, {}, None)
         with TemporaryDirectory() as temp, patch(
-            "pro630_control.desktop.open_realsense", return_value=nullcontext(stream)
-        ) as open_camera, patch("pro630_control.desktop.execute_connected") as execute:
+            "pro630_control.workstation.capture.open_realsense", return_value=nullcontext(stream)
+        ) as open_camera, patch("pro630_control.workstation.capture.execute_connected") as execute:
             output = Path(temp) / "capture"
             with self.assertRaisesRegex(ValueError, "RGB resolution"):
-                _collect(Mock(), "123", output, scene, cfg, points, [2, 3], Mock(), Event())
+                collect(Mock(), "123", output, scene, cfg, points, [2, 3], Mock(), Event())
             open_camera.assert_called_once_with("123", rgb_size=(640, 360))
             execute.assert_not_called()
             self.assertFalse(output.exists())

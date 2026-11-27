@@ -5,9 +5,11 @@ from pathlib import Path
 
 import numpy as np
 
-from .camera import open_realsense
-from .controller import Settings
-from .workcell import Rectification
+from viewpoint_planning.config import validate_config
+
+from ..camera import open_realsense
+from ..controller import Settings
+from ..workcell import Rectification, read_planning_config, set_camera_config, write_json
 
 
 ROBOT_PATH = Path("real_robot_control/robot_config.json")
@@ -55,6 +57,27 @@ def read_preferences(planning_config, path=PREFERENCES_PATH):
     return defaults
 
 
+def save_workstation_settings(robot, preferences, *, intrinsics, depth_range):
+    planning = read_planning_config()
+    planning["camera"].update(rgb=intrinsics, depth_range=depth_range)
+    for key in ("depth_range_mm", "depth_range_m"):
+        planning["camera"].pop(key, None)
+    sampling = planning["sampling"]
+    sampling.pop("heights_above_tray_mm", None)
+    sampling.pop("tray_min_ratio_by_height", None)
+    options = preferences["sampling"]
+    for key in ("x_B", "y_B"):
+        if key in options:
+            sampling.pop(f"{key}_mm", None)
+            sampling.pop(f"{key}_m", None)
+    sampling.update(heights_above_tray=[height for height, _ in preferences["layers"]], **options)
+    validate_config(planning)
+
+    set_camera_config(intrinsics=intrinsics, depth_range=depth_range)
+    write_json(preferences["robot_path"], robot)
+    write_json(PREFERENCES_PATH, preferences)
+
+
 def read_camera_setup(serial):
     if not serial:
         import pyrealsense2 as rs
@@ -68,3 +91,28 @@ def read_camera_setup(serial):
     with open_realsense(serial) as stream:
         camera, _, _ = stream.capture()
     return serial, Rectification(camera["rgb"]).intrinsics
+
+
+def entered_number(text, label, convert=float):
+    if not text.strip():
+        raise ValueError(f"Enter {label}")
+    try:
+        value = convert(text)
+    except ValueError as error:
+        kind = "a whole number" if convert is int else "a number"
+        raise ValueError(f"{label} must be {kind}") from error
+    if convert is float and not np.isfinite(value):
+        raise ValueError(f"{label} must be finite")
+    return value
+
+
+def plan_summary(layers, achieved, tray_xy):
+    requested = sum(count for _, count in layers)
+    generated = sum(achieved.values())
+    per_layer = "   ·   ".join(f"{height:g} mm: {achieved.get(i, 0)}/{count}"
+                              for i, (height, count) in enumerate(layers))
+    summary = f"Generated {generated}/{requested} poses\n{per_layer}"
+    if generated < requested:
+        width, length = np.ptp(tray_xy, axis=0)
+        summary += f"\nTray XY: {width:.4g} × {length:.4g} mm. Check cloud units and sampling options."
+    return summary

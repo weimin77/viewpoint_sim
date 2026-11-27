@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 from pro630_control.controller import Settings
 from pro630_control.desktop import Workstation
-from pro630_control.desktop_settings import ROBOT_ADVANCED_FIELDS, read_camera_setup, read_preferences, read_robot_config
+from pro630_control.workstation.settings import ROBOT_ADVANCED_FIELDS, read_camera_setup, read_preferences, read_robot_config
 from pro630_control.workcell import read_planning_config, set_camera_config
 
 
@@ -19,20 +19,38 @@ def field(value):
 
 
 class DesktopSettingsTests(TestCase):
-    def test_plan_with_empty_tray_height_opens_picker_instead_of_float_error(self):
+    def test_plan_with_empty_tray_height_opens_side_view_without_arming_editor(self):
         window = object.__new__(Workstation)
         window.future = None
         window.tray_z = field("")
         window.cloud = SimpleNamespace(scene=object(), food=object(), tray=object(), food_z_confirmed=True)
-        window.steps, window.root, window.tray_height_entry, window.plan_status = Mock(), Mock(), Mock(), Mock()
+        window.steps, window.root, window.pick_tray_button, window.plan_status = Mock(), Mock(), Mock(), Mock()
         window.scene_step = "scene"
-        window.select_tool = window.error = window._invalidate = Mock()
-        with patch("pro630_control.desktop.make_plan") as make_plan:
+        window.show_cloud_axis, window.select_tool, window.error, window._invalidate = Mock(), Mock(), Mock(), Mock()
+        with patch("pro630_control.workstation.app.make_plan") as make_plan:
             window.plan_views()
         make_plan.assert_not_called()
         window.steps.select.assert_called_once_with("scene")
-        window.select_tool.assert_any_call("height", 2)
-        window.error.assert_any_call("Enter Tray surface Z (mm). Use Scene → Pick tray Z or edit the tray height.")
+        window.show_cloud_axis.assert_called_once_with(2)
+        window.select_tool.assert_not_called()
+        window.error.assert_called_once_with(
+            "Enter Tray surface Z (mm). Use Scene → Pick tray Z to click the tray surface or type its height."
+        )
+
+    def test_leaving_scene_disables_roi_tool_and_returning_does_not_arm_it(self):
+        window = object.__new__(Workstation)
+        window.steps, window.tray_height_entry = Mock(), Mock()
+        window.scene_step = "scene"
+        window.cloud = SimpleNamespace(mode="food")
+        window.cloud.tool = Mock(side_effect=lambda mode: setattr(window.cloud, "mode", mode))
+        window.steps.select.return_value = "plan"
+        window.scene_tab_changed(None)
+        window.cloud.tool.assert_called_once_with(None)
+        window.tray_height_entry.configure.assert_called_once_with(state="disabled")
+        window.steps.select.return_value = "scene"
+        window.scene_tab_changed(None)
+        self.assertIsNone(window.cloud.mode)
+        window.cloud.tool.assert_called_once_with(None)
 
     def test_changed_layer_heights_keep_tray_height_and_report_empty_rows(self):
         window = object.__new__(Workstation)
@@ -76,7 +94,7 @@ class DesktopSettingsTests(TestCase):
             raw = read_planning_config()
             planning.write_text(json.dumps(raw), encoding="utf-8")
             window.config = str(robot)
-            with patch.multiple("pro630_control.desktop",
+            with patch.multiple("pro630_control.workstation.settings",
                                 PREFERENCES_PATH=preferences,
                                 read_planning_config=partial(read_planning_config, planning),
                                 set_camera_config=partial(set_camera_config, planning)):
@@ -106,7 +124,7 @@ class DesktopSettingsTests(TestCase):
             {}, None,
         )
         with patch.dict(sys.modules, {"pyrealsense2": sdk}), patch(
-            "pro630_control.desktop_settings.open_realsense", return_value=nullcontext(stream),
+            "pro630_control.workstation.settings.open_realsense", return_value=nullcontext(stream),
         ) as camera:
             found, rgb = read_camera_setup("")
         self.assertEqual(found, serial)

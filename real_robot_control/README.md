@@ -15,7 +15,7 @@ uv pip install --python .venv/bin/python -e . -e ./real_viewpoint_planning -e '.
 
 1. **Settings** 集中设置机械臂和相机。填写 RoboFlow 的 IP、现场速度、示教器确认的欧拉角顺序（区分大小写），然后点 **Connect**。**Read camera** 可读取 RealSense 的序列号和校正后的 RGB 内参；只有一台相机时序列号可以留空。**Import T_FC** 导入 RGB 光学坐标到法兰的 4×4 手眼矩阵，导入前选平移单位。支持 JSON、TXT、CSV，导入时以毫米写入规划配置。**Camera options** 可手动填写 RGB 宽高、内参及允许的光轴深度范围。**Robot options** 可加载已有机器人 JSON、导入工位/TCP 矩阵和修改到位容差等。**Read TCP** 读取当前位姿，**Move to TCP** 执行给定的 `X Y Z RX RY RZ`（毫米、度）。
 2. **Scene** 先选点云文件的 `mm` 或 `m`，再点 **Import PCD / PLY**。导入后显示以毫米表示的场景尺寸，可用实物尺寸核对。点云使用其他坐标系时，可先导入 `T_B_cloud`（从文件坐标系到工位 B 的 4×4 变换，平移列用毫米）。文件支持 PCD ASCII、binary、binary_compressed，以及 PLY ASCII 和二进制顶点。也可以连机械臂后用 **Capture workcell** 获取现场点云。
-3. 在 **Scene** 点 **Food box** 或 **Tray box**。首次使用时在顶视图拖框，已有的框则直接选中编辑。也可以直接点击顶视图里的框来切换选区。方形控制点调整边界，圆点平移，**Redraw box** 可以重新绘制当前选区。用 **Pick tray Z** 或输入框设置盘面 Z。在 **3D view** 拖动食材框的 **Top Z** 或 **Bottom Z**，也可以双击标签输入高度。三维视图左键旋转、右键平移、滚轮缩放，**Fit view** 或 **Home** 重新适配窗口。
+3. 在 **Scene** 点 **Food box** 或 **Tray box** 开启对应区域的编辑。首次使用时在顶视图拖框，已有的框可以用方形控制点调整边界、用圆点平移，**Redraw box** 可重新绘制当前选区。点 **Pick tray Z** 后，可以在侧视图点盘面或输入其 Z 值。调整食材高度时，先点 **Food box**，再切到 **3D view** 拖动 **Top Z** 或 **Bottom Z**，或双击标签输入高度。离开 **Scene** 会退出编辑，**Plan & Capture** 里可以旋转、平移和缩放点云。三维视图左键旋转、右键平移、滚轮缩放，**Fit view** 或 **Home** 重新适配窗口。
 4. **Plan & Capture** 只需填写每层离盘面的高度和照片数，XY 采样范围默认使用烤盘边界。低频的倾角、尝试次数和采样范围放在 **Sampling options**。点击 **Generate poses** 离线生成并预览。连接机械臂、确认运动路径并选择新输出目录后，点击 **Run capture** 执行。
 5. 点击窗口右上角的 **Save settings**，下次启动会恢复设备设置、相机内参和深度范围、点云单位、各层高度和数量等。机械臂设置保存在选定的机器人 JSON，内参及深度范围保存在规划 JSON，其余桌面偏好保存在 `real_robot_control/workstation.local.json`。
 

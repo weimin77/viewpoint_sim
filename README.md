@@ -77,7 +77,59 @@ uv pip install --python .venv/bin/python -e . -e ./real_viewpoint_planning -e '.
 
 实机预览筛选视场、深度范围和视点差异。实际可达性、点间路径和现场间隙需要在控制器上核对。机械臂配置、采集命令和接线调试见 [实机操作说明](real_robot_control/README.md)。
 
-只想打印规划器的候选点位时，可以运行下面的命令。它输出候选 ID、高度层和法兰位姿。
+### 通过 Python 获取运动点位
+
+从仓库根目录安装规划包。已经安装实机工作站时可直接调用。
+
+```bash
+uv pip install --python .venv/bin/python -e ./real_viewpoint_planning
+```
+
+#### 调用前配置
+
+把包内 JSON 的示例值换成现场数据。保持 `"units": "mm"`，ROI 坐标、采样范围、层高、深度范围及 4×4 变换的平移列都用毫米，相机内参用像素。工位 B 的 +Z 朝上。 [规划配置](real_viewpoint_planning/viewpoint_planning/config.json)
+
+| 参数 | 填写方法 |
+|---|---|
+| `camera.T_FC` | 手眼标定得到的 4×4 齐次矩阵，将 **RGB 相机光学系**中的点变换到**法兰系**。如果标定给的是 `T_CF`，先求逆。 |
+| `camera.rgb` | 填与规划使用的去畸变 RGB 图像对应的 `width`、`height`、`fx`、`fy`、`cx`、`cy`。 |
+| `camera.depth_range` | 填 `[最近光轴深度, 最远光轴深度]`，用于筛选 Food ROI。深度已对齐到规划所用的 RGB 像素网格时，设 `camera.aligned_to_rgb: true`；使用独立深度视场时，填写 `camera.depth` 和 `camera.T_CD`，并移除该开关。 |
+| `roi.food_min_B`、`roi.food_max_B` | 填包住食材的三维轴对齐盒子的最小、最大 `[x, y, z]`，都以工位 B 为参考系。 |
+| `roi.tray_corners_B`、`roi.tray_z_B` | 在同一 B 系下沿烤盘边界依次填四个 `[x, y, z]`。`tray_z_B` 是食材接触的盘面高度。四角 Z 的跨度不超过 1 mm 时，省略该项会取四角 Z 的平均值，跨度超过 1 mm 时须明确填写。 |
+| `sampling.x_B`、`sampling.y_B` | 填相机光心在 B 系下的 XY 采样范围，每个区间按 `[最小值, 最大值]` 填写。 |
+| `sampling.heights_above_tray`、`sampling.target_per_height` | 填各层光心离盘面的高度，以及每层期望的点数。例如层高 `[300, 350, 400]`、点数 `3`，表示从盘面向上三层，每层最多返回 3 个点。 |
+| `motion_output.axes`、`motion_output.length_unit`、`motion_output.angle_unit` | 按接口约定填写欧拉轴序、位置单位和角度单位。随包示例使用 `xyz`、`mm`、`deg`。小写轴序表示固定轴，大写表示随动轴。 |
+
+最大倾角、图像留边、光轴最小夹角和单层最多尝试次数可以先用默认值。需要调整时，在 `sampling` 中覆盖对应参数。 [筛选默认值与完整配置](real_viewpoint_planning/README.md#实机配置)
+
+工作站的 **Generate poses** 使用当前界面的 ROI 与采样设置。用无参 `get_motion_points()` 生成同一工位的点位时，将现场 ROI 和采样设置填写到包内 JSON。
+
+#### 调用示例与返回值
+
+调用无参接口 `get_motion_points()`，即可离线获取所有高度层通过几何筛选和光轴去重的候选点位。
+
+```python
+from viewpoint_planning import get_motion_points
+
+points = get_motion_points()
+for point in points:
+    print(point.id, point.height_index, point.pose)
+
+# 第一层的六维点位
+first_layer_poses = [point.pose for point in points if point.height_index == 0]
+```
+
+接口返回 `list[MotionPoint]`，按配置中的层顺序和层内采样顺序排列。`point.id` 是候选编号，例如 `h00_c0001`。`point.height_index` 从 `0` 开始。`point.pose` 是 `[x, y, z, rx, ry, rz]`，代表**工位 B 系下的法兰目标**。每层最多返回 `target_per_height` 个点，通过筛选的候选不足时返回已有点位。
+
+函数自动读取包内配置。配置和随机种子相同时会生成同一批点。
+
+#### 接入控制器
+
+如果控制器接收 Base 系下的 TCP 目标，取 `point.candidate.T_BF_target` 的 4×4 矩阵，按 `T_base_B @ T_BF_target @ T_F_tcp` 换算，再用控制器的欧拉轴序转成六维点位。`T_base_B` 表示工位 B 到控制器 Base，`T_F_tcp` 表示工具 TCP 到法兰。对应坐标系重合时可以用单位矩阵。矩阵运算前统一平移单位，规划器的 4×4 矩阵使用米。
+
+使用本仓库的 RoboFlow 执行模块时，在现场机器人 JSON 中另填 `host`、`speed`、`axes` 和上述两个变换。到位容差、轮询和超时参数也在此 JSON 中设置。执行前由控制端核对实际可达性和点间路径。 [规划接口详情](real_viewpoint_planning/README.md#一次获取运动点位)、[控制器配置](real_robot_control/README.md#现场配置与运行)
+
+如果已安装实机控制包，也可在命令行将候选点位打印为 JSONL。
 
 ```bash
 .venv/bin/python -m pro630_control

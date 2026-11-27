@@ -18,28 +18,42 @@ ACCENT = "#63DEB4"
 ERROR = "#FFAAA9"
 
 
-def _configure_theme(root, ttk):
+def _configure_theme(root, ttk, *, font_size=10):
     from tkinter import font as tkfont
 
     style = ttk.Style(root)
     style.theme_use("clam")
     families = {name.casefold(): name for name in tkfont.families(root)}
     family = next((families[name.casefold()] for name in
-                   ("Inter", "Segoe UI", "Ubuntu Sans", "DejaVu Sans", "Arial")
+                   ("Inter", "Segoe UI", "Ubuntu Sans", "DejaVu Sans", "Liberation Sans", "Arial")
                    if name.casefold() in families),
                   tkfont.nametofont("TkDefaultFont", root=root).actual("family"))
     root.configure(bg=BACKGROUND)
-    style.configure(".", font=(family, 10), background=BACKGROUND, foreground=TEXT)
+    body_font = (family, font_size)
+    style.configure(".", font=body_font, background=BACKGROUND, foreground=TEXT)
     style.configure("Studio.TFrame", background=BACKGROUND)
     style.configure("Card.TFrame", background=SURFACE)
-    style.configure("Heading.TLabel", font=(family, 20, "bold"), foreground=TEXT)
+    style.configure("Heading.TLabel", font=(family, font_size + 10, "bold"), foreground=TEXT)
+    style.configure("Section.TLabel", font=(family, font_size + 1, "bold"), foreground=TEXT)
     style.configure("CardTitle.TLabel", background=SURFACE, foreground=TEXT,
-                    font=(family, 12, "bold"))
-    style.configure("CardText.TLabel", background=SURFACE, foreground=TEXT)
+                    font=(family, font_size + 2, "bold"))
+    style.configure("CardText.TLabel", background=SURFACE, foreground=TEXT, font=body_font)
     style.configure("CardHint.TLabel", background=SURFACE, foreground=MUTED,
-                    font=(family, 9))
-    style.configure("Muted.TLabel", foreground=MUTED)
+                    font=(family, max(9, font_size - 1)))
+    style.configure("Muted.TLabel", foreground=MUTED, font=body_font)
+    style.configure("TNotebook", background=BACKGROUND, bordercolor=BORDER,
+                    lightcolor=BACKGROUND, darkcolor=BACKGROUND)
+    style.configure("TNotebook.Tab", background="#223146", foreground=TEXT,
+                    font=(family, font_size, "bold"), padding=(10, 9),
+                    bordercolor=BORDER, lightcolor=BORDER, darkcolor=BORDER)
+    style.map("TNotebook.Tab",
+              background=[("selected", "#324967"), ("active", "#2B405B")],
+              foreground=[("selected", "#FFFFFF"), ("active", "#FFFFFF")])
 
+    # Tk's file dialogs use the default entry style and read icon colors from Treeview.
+    style.configure("Treeview", background=FIELD, fieldbackground=FIELD, foreground=TEXT)
+    style.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT,
+                    selectbackground="#324967", selectforeground="#FFFFFF")
     style.configure("Studio.TEntry", fieldbackground=FIELD, foreground=TEXT,
                     insertcolor=TEXT, bordercolor=BORDER, lightcolor=FIELD,
                     darkcolor=FIELD, padding=(9, 7))
@@ -52,10 +66,10 @@ def _configure_theme(root, ttk):
         button = name + ".TButton"
         style.configure(button, background=background, foreground=foreground,
                         bordercolor=background, lightcolor=background, darkcolor=background,
-                        focuscolor=foreground, padding=(14, 8), relief="flat")
+                        font=body_font, focuscolor=foreground, padding=(12, 8), relief="flat")
         colors = [("disabled", "#1D2939"), ("pressed", pressed), ("active", hover)]
         style.map(button, background=colors, bordercolor=colors, lightcolor=colors,
-                  darkcolor=colors, foreground=[("disabled", "#7F92AB")])
+                  darkcolor=colors, foreground=[("disabled", "#ABBBD1")])
     return family
 
 
@@ -86,8 +100,8 @@ def _show_image(label, frame):
 class SceneViewport:
     """Present MuJoCo's renderer through the viewer interface used by World."""
 
-    def __init__(self, parent, tk, ttk):
-        self.frame, content = _card(parent, tk, ttk, "MuJoCo Workcell")
+    def __init__(self, parent, tk, ttk, *, title="MuJoCo Workcell"):
+        self.frame, content = _card(parent, tk, ttk, title)
         ttk.Label(content, text="Drag to orbit   /   Right-drag to pan   /   Scroll to zoom",
                   style="CardHint.TLabel").pack(side="bottom", anchor="w", pady=(10, 0))
         viewport = tk.Frame(content, width=640, height=400, bg=VIEWPORT)

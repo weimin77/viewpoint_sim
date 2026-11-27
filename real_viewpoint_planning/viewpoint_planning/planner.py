@@ -171,16 +171,24 @@ def get_motion_points() -> list[MotionPoint]:
     Each layer contributes at most target_per_height points. Candidates pass
     optical-axis separation before conversion using motion_output settings.
     """
-    cfg = load_config()
+    return motion_points_from_config(load_config())
+
+
+def motion_points_from_config(cfg, *, counts=None) -> list[MotionPoint]:
+    """Plan with in-memory workcell settings and optional per-layer counts."""
     planner = ViewpointPlanner(cfg)
+    cfg = planner._cfg
     output = cfg["motion_output"]
     axes = output["axes"]
     length_unit = output["length_unit"]
     angle_unit = output["angle_unit"]
-    target_count = cfg["sampling"]["target_per_height"]
+    if counts is None:
+        counts = [cfg["sampling"]["target_per_height"]] * planner.height_count
+    if len(counts) != planner.height_count or any(type(count) is not int or count < 1 for count in counts):
+        raise ValueError("Provide one positive integer target count per height")
     points, all_axes = [], []
 
-    for layer in range(planner.height_count):
+    for layer, target_count in enumerate(counts):
         height_axes = []
         for candidate in planner.iter_candidates(layer):
             if not candidate.precheck.accepted:

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mycobot-pro630-viewpoint-control"
+version = "0.1.0"
+description = "Execute planned camera viewpoints using the myCobot Pro 630 RoboFlow SDK"
+requires-python = ">=3.11,<3.14"
+dependencies = ["food-viewpoint-planning>=0.1,<0.2", "pymycobot"]
+
+[project.optional-dependencies]
+camera = ["pyrealsense2", "Pillow>=10"]
+desktop = ["pyrealsense2", "Pillow>=10", "opencv-python-headless>=4.8,<6"]
+
+[project.scripts]
+pro630-control = "pro630_control.__main__:main"
+pro630-workstation = "pro630_control.desktop:main"
+
+[tool.setuptools]
+packages = ["pro630_control"]

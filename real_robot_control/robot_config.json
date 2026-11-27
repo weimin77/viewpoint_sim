@@ -1,0 +1,22 @@
+{
+  "host": null,
+  "speed": null,
+  "axes": null,
+  "T_base_B": [
+    [1, 0, 0, 0],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1]
+  ],
+  "T_F_tcp": [
+    [1, 0, 0, 0],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1]
+  ],
+  "position_tolerance_mm": 2,
+  "rotation_tolerance_deg": 0.5,
+  "timeout_s": 30,
+  "poll_interval_s": 0.2,
+  "settle_s": 0.4
+}

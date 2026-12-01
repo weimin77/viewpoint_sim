@@ -16,7 +16,7 @@ python -m unittest discover -s tests
 ```
 
 已经安装 NumPy 和 SciPy 时，可以直接从本目录运行 `example.py`。
-`viewpoint_planning/config.json` 的工位和相机参数来自仿真，仅用于验证接口。
+`viewpoint_planning/config.json` 保留了示例工位 ROI。实机使用前，核对当前相机内参和手眼矩阵，并把 ROI 换成现场数据。
 
 ## 接口
 

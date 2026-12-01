@@ -89,6 +89,7 @@ def build_scene(app, roi):
     row = form_row(roi)
     motion_button(app, row, "Capture workcell", app.capture_scene)
     button(row, "Save point cloud", app.save_cloud)
+    app.capture_cloud_button = button(form_row(roi), "Preview point cloud", app.preview_cloud)
     note(roi, "Use workcell B XYZ, or load T_B_cloud before importing. Workcell +Z points up.")
     section(roi, "Select regions in the point cloud")
     row = form_row(roi)

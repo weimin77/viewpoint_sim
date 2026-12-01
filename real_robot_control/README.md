@@ -25,6 +25,15 @@ uv pip install --python .venv/bin/python -e . -e ./real_viewpoint_planning -e '.
 
 [RealSense 点云与坐标投影文档](https://dev.realsenseai.com/docs/projection-in-realsense-sdk-2-0/)
 
+### 采集并保存离线点云
+
+在 **Scene** 点击 **Preview point cloud**，打开独立的 RealSense 彩色点云预览窗口。可以旋转、平移和缩放。取景合适后，在弹窗内点击 **Save point cloud** 并选择路径，保存点击时显示的完整点云为毫米制 `.ply`。关闭弹窗即停止采集。只接一台 RealSense 时，**Settings** 的序列号可以留空。
+
+- **只接相机**时，文件使用 RGB 光学坐标系，X 向右、Y 向下、Z 向前。如果要把这份文件导入工作站编辑 ROI，请先用 **Set cloud transform** 加载从 RGB 光学系到工位 B 的 `T_B_cloud`。相机装在法兰上且已知拍摄时的法兰位姿时，可用 `T_BF @ T_FC` 计算该矩阵，导入时平移列用毫米。
+- **连接机械臂并完成手眼标定**后，保持机械臂停稳，保存的文件已使用工位 B 坐标。再次导入时，选择 `mm` 并用 **Clear transform** 清除先前的导入变换，随后在点云中框选 ROI。
+
+也可继续用 **Capture workcell** 把工位 B 点云直接载入 Scene，再用 **Save point cloud** 保存当前场景。
+
 ## 安装与查看候选
 
 从项目根目录执行。可编辑安装会读取正在使用的源码目录中的规划配置。

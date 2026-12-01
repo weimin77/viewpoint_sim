@@ -71,7 +71,7 @@ uv pip install --python .venv/bin/python -e . -e ./real_viewpoint_planning -e '.
 ```
 
 1. **Settings** 填写 RoboFlow 主机地址、速度和现场确认的欧拉角顺序。点 **Read camera** 读取相机序列号和 RGB 内参，再用 **Import T_FC** 导入手眼标定。矩阵方向为 RGB 相机光学坐标到法兰坐标，导入时按实际标定单位选 `m` 或 `mm`。**Save settings** 保存设备与常用采样设置。
-2. **Scene** 导入 PCD/PLY 时选择文件单位，并核对界面显示的毫米尺寸。点云应在工位 B 下，或先加载到工位 B 的变换 `T_B_cloud`，其平移列用毫米。已经连接设备时也可用 **Capture workcell** 获取现场点云。
+2. 在 **Scene** 点 **Preview point cloud** 打开 RealSense 点云预览。取景合适后，在弹窗内点 **Save point cloud** 保存当前帧。再用 **Import PCD / PLY** 导入文件。点云应在工位 B 下，或先加载变换 `T_B_cloud`，其平移列用毫米。 [离线点云采集说明](real_robot_control/README.md#采集并保存离线点云)
 3. 在 **Scene** 点 **Food box** 或 **Tray box** 编辑对应 ROI。点 **Pick tray Z** 设置食材接触的盘面高度。进入 **Plan & Capture** 后，点云作为只读预览。
 4. **Plan & Capture** 填写每层离盘面的高度和照片数，点 **Generate poses** 可离线预览。首次实机采集建议先设一层一个点，在控制器上核对实际运动路径后再点 **Run capture**。
 

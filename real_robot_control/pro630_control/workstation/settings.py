@@ -7,7 +7,7 @@ import numpy as np
 
 from viewpoint_planning.config import validate_config
 
-from ..camera import open_realsense
+from ..camera import open_realsense, resolve_serial
 from ..controller import Settings
 from ..workcell import Rectification, read_planning_config, set_camera_config, write_json
 
@@ -79,15 +79,7 @@ def save_workstation_settings(robot, preferences, *, intrinsics, depth_range):
 
 
 def read_camera_setup(serial):
-    if not serial:
-        import pyrealsense2 as rs
-
-        devices = [device.get_info(rs.camera_info.serial_number)
-                   for device in rs.context().query_devices()]
-        if len(devices) != 1:
-            hint = ", ".join(devices) if devices else "none"
-            raise ValueError(f"Enter the RealSense serial number. Detected: {hint}")
-        serial = devices[0]
+    serial = resolve_serial(serial)
     with open_realsense(serial) as stream:
         camera, _, _ = stream.capture()
     return serial, Rectification(camera["rgb"]).intrinsics

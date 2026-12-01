@@ -37,10 +37,11 @@ class Handle:
 
 
 class CloudView(tk.Canvas):
-    def __init__(self, parent, changed, error):
+    def __init__(self, parent, changed, error, *, empty_text="Import or capture a scene to edit regions"):
         super().__init__(parent, bg="#080E17", highlightthickness=0, height=470)
         self.changed = changed
         self.error = error
+        self.empty_text = empty_text
         self.scene = None
         self.axis = 1
         self.views = {}
@@ -79,7 +80,6 @@ class CloudView(tk.Canvas):
         return self.winfo_width(), self.winfo_height()
 
     def load(self, scene):
-        self.scene = scene
         self.axis = None
         self.views.clear()
         self.food = self.tray = self.tray_z = None
@@ -93,12 +93,16 @@ class CloudView(tk.Canvas):
         self.drawing_box = False
         self.notice = ""
         self.configure(cursor="")
+        self.update_points(scene)
+        self.resized()
+
+    def update_points(self, scene, *, max_display_points=180000):
+        self.scene = scene
         self.bounds = np.percentile(scene.xyz_mm, [1, 99], axis=0)
-        stride = max(1, (len(scene.xyz_mm) + 179999) // 180000)
+        stride = max(1, (len(scene.xyz_mm) + max_display_points - 1) // max_display_points)
         self.display_xyz = scene.xyz_mm[::stride]
         self.display_colors = scene.colors[::stride]
         self.cloud_dirty = True
-        self.resized()
 
     def resized(self, _event=None):
         self.cloud_dirty = True
@@ -225,7 +229,7 @@ class CloudView(tk.Canvas):
         self.height_label_bounds.clear()
         width, height = self.size()
         if self.scene is None or self.projection is None:
-            self.create_text(width / 2, height / 2, text="Import or capture a scene to edit regions",
+            self.create_text(width / 2, height / 2, text=self.empty_text,
                              font="TkDefaultFont", fill="#EAF2FB")
             return
         if self.cloud_dirty:

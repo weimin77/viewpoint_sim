@@ -1,5 +1,6 @@
 """Read XYZ and optional RGB from PCD and PLY point-cloud files."""
 
+from functools import partial
 from pathlib import Path
 import struct
 
@@ -12,6 +13,7 @@ PLY_TYPES = {
     "int": "i4", "int32": "i4", "uint": "u4", "uint32": "u4",
     "float": "f4", "float32": "f4", "double": "f8", "float64": "f8",
 }
+RGB_FRAME = "RGB optical frame, millimeters"
 
 
 def _tokens(stream):
@@ -30,7 +32,7 @@ def _read_ascii(stream, names, counts, count):
             else columns[:, offset:offset + size] for name, offset, size in zip(names, starts, counts)}
 
 
-def _ply(stream, size):
+def _ply(stream, size, *, allow_camera_frame):
     if _tokens(stream) != ["ply"]:
         raise ValueError("Expected a PLY header")
     elements = []
@@ -42,6 +44,8 @@ def _ply(stream, size):
         key, *values = row
         if key == "end_header":
             break
+        if not allow_camera_frame and key == "comment" and " ".join(values) == RGB_FRAME:
+            raise ValueError("Load T_B_cloud before importing this RGB optical-frame cloud")
         if key == "format":
             layout, version = values
             if version != "1.0":
@@ -164,9 +168,10 @@ def _pcd(stream, size):
     return result
 
 
-def read_cloud(path, units):
+def read_cloud(path, units, *, allow_camera_frame=True):
     path = Path(path)
-    reader = {".ply": _ply, ".pcd": _pcd}.get(path.suffix.lower())
+    reader = {".ply": partial(_ply, allow_camera_frame=allow_camera_frame),
+              ".pcd": _pcd}.get(path.suffix.lower())
     if reader is None:
         raise ValueError("Select a .pcd or .ply point-cloud file")
     if units not in ("mm", "m"):
@@ -202,8 +207,8 @@ def read_cloud(path, units):
     return xyz[valid], np.clip(colors, 0, 255).astype(np.uint8)
 
 
-def write_ply(path, xyz_mm, colors):
-    """Export workcell XYZ in millimeters, with one RGB color per vertex."""
+def write_ply(path, xyz_mm, colors, *, camera_frame=False):
+    """Export XYZ in millimeters, with one RGB color per vertex."""
     fields = [("x", "<f8"), ("y", "<f8"), ("z", "<f8"),
               ("red", "u1"), ("green", "u1"), ("blue", "u1")]
     records = np.empty(len(xyz_mm), dtype=np.dtype(fields))
@@ -211,7 +216,8 @@ def write_ply(path, xyz_mm, colors):
         records[name] = xyz_mm[:, axis]
     for axis, name in enumerate(("red", "green", "blue")):
         records[name] = colors[:, axis]
-    header = ("ply\nformat binary_little_endian 1.0\ncomment workcell B, millimeters\n"
+    frame = RGB_FRAME if camera_frame else "workcell B, millimeters"
+    header = (f"ply\nformat binary_little_endian 1.0\ncomment {frame}\n"
               f"element vertex {len(records)}\n"
               "property double x\nproperty double y\nproperty double z\n"
               "property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n")

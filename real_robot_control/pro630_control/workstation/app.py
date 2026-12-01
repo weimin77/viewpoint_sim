@@ -21,6 +21,7 @@ from ..workcell import (
     import_scene, make_plan, read_planning_config, read_transform_file,
 )
 from .capture import collect
+from .cloud_preview import CloudPreview
 from .layout import build_layout, button, field, form_row, note, section
 from .settings import (
     ROBOT_ADVANCED_FIELDS, ROBOT_PATH, SAMPLING_FIELDS, entered_number, plan_summary,
@@ -200,6 +201,7 @@ class Workstation:
         self.link_button.configure(text="Disconnect" if connected else "Connect",
                                    state="normal" if idle else "disabled")
         self.save_button.configure(state="normal" if idle else "disabled")
+        self.capture_cloud_button.configure(state="normal" if idle else "disabled")
         for widget in (self.host_entry, self.speed_entry, self.axes_entry, self.robot_details_button):
             widget.configure(state="normal" if idle and not connected else "disabled")
         for button in self.motion_controls:
@@ -517,6 +519,25 @@ class Workstation:
         self._clear_scene()
         self.worker(partial(capture_scene, self.robot, serial),
                     accept, "Capturing workcell point cloud")
+
+    def preview_cloud(self):
+        if self.future is not None or self.closing:
+            return
+        robot = self.robot
+        preview = CloudPreview(self.root, self.cancel, camera_frame=robot is None)
+
+        def finished(error):
+            was_open = preview.window.winfo_exists()
+            preview.close()
+            if self.closing:
+                return
+            if was_open and error is not None:
+                self.error(error)
+            else:
+                self.status.set("Point cloud preview closed")
+
+        self.worker(partial(preview.stream, robot, self.serial.get().strip()), finished,
+                    "RealSense point cloud preview")
 
     def save_cloud(self):
         scene = self.cloud.scene

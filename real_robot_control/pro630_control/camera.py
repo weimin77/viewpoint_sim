@@ -10,6 +10,23 @@ from time import monotonic, time_ns
 import numpy as np
 
 
+def resolve_serial(serial):
+    """Use the requested camera or auto-select the sole connected device."""
+    if serial:
+        return serial
+    try:
+        import pyrealsense2 as rs
+    except ImportError as error:
+        raise RuntimeError("Install real_robot_control with the [camera] extra") from error
+
+    devices = [device.get_info(rs.camera_info.serial_number)
+               for device in rs.context().query_devices()]
+    if len(devices) != 1:
+        hint = ", ".join(devices) if devices else "none"
+        raise ValueError(f"Enter the RealSense serial number. Detected: {hint}")
+    return devices[0]
+
+
 def _stream_metadata(frame):
     video = frame.profile.as_video_stream_profile()
     intrinsics = video.get_intrinsics()
@@ -47,6 +64,7 @@ class RealSenseStream:
         self.serial = serial
         self.name = profile.get_device().get_info(sdk.camera_info.name)
         self.align = sdk.align(sdk.stream.color)
+        self.pointcloud = None
 
     def capture(self, *, point_cloud=False):
         frames, rgb, depth = _fresh_frames(self.pipeline)
@@ -71,9 +89,10 @@ class RealSenseStream:
         }
         cloud = None
         if point_cloud:
-            pointcloud = self.sdk.pointcloud()
-            pointcloud.map_to(rgb)
-            points = pointcloud.calculate(depth)
+            if self.pointcloud is None:
+                self.pointcloud = self.sdk.pointcloud()
+            self.pointcloud.map_to(rgb)
+            points = self.pointcloud.calculate(depth)
             xyz = np.asarray(points.get_vertices()).view(np.float32).reshape(-1, 3)
             uv = np.asarray(points.get_texture_coordinates()).view(np.float32).reshape(-1, 2)
             valid = (np.isfinite(xyz).all(axis=1) & (xyz[:, 2] > 0)

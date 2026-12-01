@@ -10,9 +10,13 @@ from unittest.mock import Mock, patch
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from pro630_control.cloud_io import read_cloud
 from pro630_control.controller import RoboFlow, Settings
 from pro630_control.workstation.cloud_view import pose_frustums
-from pro630_control.workcell import Rectification, Scene, capture_scene, import_hand_eye, make_plan
+from pro630_control.workcell import (
+    Rectification, Scene, capture_scene, import_hand_eye, import_scene, make_plan,
+    open_cloud_preview, save_cloud_file,
+)
 from test_controller import FakeClock, FakeElephantRobot
 from viewpoint_planning.config import DEFAULT_CONFIG_PATH, validate_config, mount_transform
 
@@ -83,6 +87,54 @@ class WorkcellTests(TestCase):
                 capture_scene(robot, "123", config_path=path)
         robot.read_flange.assert_not_called()
         camera.assert_not_called()
+
+    def test_camera_preview_reuses_stream_and_exports_the_selected_frame_in_rgb_coordinates(self):
+        points = np.array([[0, 0, .1], [.1, 0, .1], [0, .1, .1], [.1, .1, .1]])
+        colors = np.array([[10, 20, 30], [40, 50, 60], [0, 10, 20], [30, 40, 50]], dtype=np.uint8)
+        T_CD = transform([0, 0, np.pi / 2], [.015, 0, 0])
+        stream = Mock()
+        images = {"rgb": np.zeros((2, 2, 3), dtype=np.uint8)}
+        stream.capture.side_effect = [({"T_CD": T_CD.tolist()}, images, (frame, colors))
+                                      for frame in (points, points + [0, 0, .2])]
+        with TemporaryDirectory() as directory, patch(
+                "pro630_control.workcell.open_realsense", return_value=nullcontext(stream)) as camera:
+            output = Path(directory) / "camera.ply"
+            with open_cloud_preview(None, "123") as capture:
+                selected = capture()
+                later = capture()
+            self.assertFalse(output.exists())
+            self.assertEqual(stream.capture.call_count, 2)
+            camera.assert_called_once_with("123")
+            np.testing.assert_allclose(later.xyz_mm[:, 2], 300, atol=1e-9)
+            save_cloud_file(output, selected, camera_frame=True)
+
+            expected = [[15, 0, 100], [15, 100, 100], [-85, 0, 100], [-85, 100, 100]]
+            xyz, rgb = read_cloud(output, "mm")
+            np.testing.assert_allclose(xyz, expected, atol=1e-9)
+            np.testing.assert_array_equal(rgb, colors)
+            with self.assertRaisesRegex(ValueError, "Load T_B_cloud"):
+                import_scene(output, "mm")
+            matrix = transform([0, 0, 0], [10, -20, 30])
+            registered = import_scene(output, "mm", matrix)
+            np.testing.assert_allclose(registered.xyz_mm, np.array(expected) + [10, -20, 30], atol=1e-9)
+
+    def test_save_workcell_frame_is_directly_importable_and_failed_write_preserves_file(self):
+        scene = Scene(np.arange(12).reshape(4, 3), np.zeros((4, 3), dtype=np.uint8))
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "workcell.ply"
+            save_cloud_file(output, scene, camera_frame=False)
+            np.testing.assert_array_equal(import_scene(output, "mm").xyz_mm, scene.xyz_mm)
+            original = output.read_bytes()
+
+            def failed_write(path, *_args, **_kwargs):
+                path.write_bytes(b"incomplete data")
+                raise OSError("write interrupted")
+
+            with patch("pro630_control.workcell.write_ply", side_effect=failed_write):
+                with self.assertRaisesRegex(OSError, "write interrupted"):
+                    save_cloud_file(output, scene, camera_frame=False)
+            self.assertEqual(output.read_bytes(), original)
+            self.assertEqual(list(Path(directory).iterdir()), [output])
 
     def test_roi_and_per_layer_counts_feed_the_shared_planner(self):
         cfg, points, found = prepared_plan()

@@ -1,11 +1,13 @@
 """Point-cloud capture and planning for the physical acquisition workstation."""
 
 from collections import Counter
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import partial
 import json
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -13,9 +15,9 @@ from scipy.spatial.transform import Rotation
 from viewpoint_planning import motion_points_from_config
 from viewpoint_planning.config import DEFAULT_CONFIG_PATH, mount_transform, rigid_transform, validate_config
 
-from .camera import open_realsense
+from .camera import open_realsense, resolve_serial
 from .cloud_geometry import ordered_tray_corners
-from .cloud_io import read_cloud
+from .cloud_io import read_cloud, write_ply
 
 
 INTRINSICS_KEYS = ("width", "height", "fx", "fy", "cx", "cy")
@@ -180,31 +182,63 @@ class Scene:
 
 
 def import_scene(path, units, T_B_cloud=None):
-    xyz_mm, colors = read_cloud(path, units)
+    xyz_mm, colors = read_cloud(path, units, allow_camera_frame=T_B_cloud is not None)
     if T_B_cloud is not None:
         transform = rigid_transform(T_B_cloud, "T_B_cloud")
         xyz_mm = xyz_mm @ transform[:3, :3].T + transform[:3, 3]
     return Scene(xyz_mm, colors)
 
 
-def capture_scene(driver, serial, *, config_path=None):
-    """Capture the point cloud and keep its planning configuration for this run."""
+def _workcell_calibration(config_path=None):
     path = DEFAULT_CONFIG_PATH if config_path is None else Path(config_path)
     config = read_planning_config(path)
     if "T_FC" not in config["camera"] and "T_FC_mm" not in config["camera"]:
         raise ValueError(f"Set camera.T_FC to the measured hand-eye matrix in {path.name}")
-    hand_eye = mount_transform(validate_config(config))
-    flange = driver.read_flange()
+    return config, mount_transform(validate_config(config))
+
+
+def _capture_cloud_frame(stream, driver, hand_eye):
+    flange = driver.read_flange() if driver is not None else None
+    camera, images, (points, colors) = stream.capture(point_cloud=True)
+    transform = np.asarray(camera["T_CD"])
+    if driver is not None:
+        assert_stationary(flange, driver.read_flange())
+        transform = flange @ hand_eye @ transform
+    if len(points) < 4:
+        return None
+    xyz_mm = (points @ transform[:3, :3].T + transform[:3, 3]) * 1000
+    return Scene(xyz_mm, colors, images["rgb"], camera)
+
+
+def capture_scene(driver, serial, *, config_path=None):
+    """Capture the point cloud and keep its planning configuration for this run."""
+    config, hand_eye = _workcell_calibration(config_path)
     with open_realsense(serial) as stream:
-        camera, images, cloud = stream.capture(point_cloud=True)
-    flange_after = driver.read_flange()
-    assert_stationary(flange, flange_after)
-    T_BD = flange @ hand_eye @ np.asarray(camera["T_CD"])
-    points, colors = cloud
-    points_B = points @ T_BD[:3, :3].T + T_BD[:3, 3]
-    if len(points_B) < 4:
+        scene = _capture_cloud_frame(stream, driver, hand_eye)
+    if scene is None:
         raise RuntimeError("RealSense returned too few valid colored depth points")
-    return Scene(points_B * 1000, colors, images["rgb"], camera, Rectification(camera["rgb"]), config)
+    scene.rectification = Rectification(scene.camera["rgb"])
+    scene.planning_config = config
+    return scene
+
+
+@contextmanager
+def open_cloud_preview(driver, serial):
+    """Open one RealSense stream for successive point-cloud frames."""
+    hand_eye = None if driver is None else _workcell_calibration()[1]
+    with open_realsense(resolve_serial(serial)) as stream:
+        yield partial(_capture_cloud_frame, stream, driver, hand_eye)
+
+
+def save_cloud_file(path, scene, *, camera_frame):
+    """Write the chosen frame at full resolution before replacing the destination."""
+    path = Path(path)
+    if path.suffix.lower() != ".ply":
+        raise ValueError("Choose a .ply path for the captured point cloud")
+    with TemporaryDirectory(dir=path.parent) as staging:
+        pending = Path(staging) / path.name
+        write_ply(pending, scene.xyz_mm, scene.colors, camera_frame=camera_frame)
+        pending.replace(path)
 
 
 def assert_stationary(before, after):

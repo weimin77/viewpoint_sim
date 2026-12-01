@@ -146,13 +146,24 @@ class ControllerTests(unittest.TestCase):
     def test_settled_goal_calls_capture_even_if_actual_roi_exceeds_margin(self):
         point = self.points[0]
         target_camera = np.asarray(point.candidate.T_BC_target)
+        cfg = load_config()
+        height = cfg["camera"]["rgb"]["height"]
+        bottom_limit = height - 1 - height * cfg["sampling"]["image_margin_fraction"][1]
+        bottom_pixel = max(v for _, v in point.candidate.precheck.geometry["food_uv"])
+        # Put the target half a pixel inside the bottom margin for any calibration.
+        shift = bottom_limit - bottom_pixel - 0.5
+        for stream in ("rgb", "depth"):
+            cfg["camera"][stream]["cy"] += shift
+        planner = ViewpointPlanner(cfg)
+        self.assertTrue(planner.evaluate_pose(target_camera, point.height_index).accepted)
+
         client = FakeElephantRobot(offset_mm=-1.5 * target_camera[:3, 1])
         captures = []
-        arrivals = execute_points(self.settings, [point], on_capture=captures.append,
-                                  client_factory=lambda *_: client)
+        with patch("pro630_control.controller.load_config", return_value=cfg):
+            arrivals = execute_points(self.settings, [point], on_capture=captures.append,
+                                      client_factory=lambda *_: client)
         self.assertEqual(len(arrivals), 1)
         self.assertEqual(arrivals, captures)
-        planner = ViewpointPlanner(load_config())
         check = planner.evaluate_pose(arrivals[0].T_BC_actual, point.height_index)
         self.assertEqual(check.reason, "food_out_of_rgb_fov")
 

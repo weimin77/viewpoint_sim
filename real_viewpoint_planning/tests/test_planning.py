@@ -153,7 +153,9 @@ class PlanningTests(unittest.TestCase):
         planner = ViewpointPlanner(self.cfg)
         result = planner.evaluate_pose(candidate.T_BC_target, 1)
         self.assertTrue(result.accepted)
-        self.assertEqual(result.geometry["depth_margin_px"], [32, 18])
+        margin_x, margin_y = self.cfg["sampling"]["image_margin_fraction"]
+        np.testing.assert_allclose(result.geometry["depth_margin_px"],
+                                   [depth["width"] * margin_x, depth["height"] * margin_y])
         transform[0][3] = 500
         result = ViewpointPlanner(self.cfg).evaluate_pose(candidate.T_BC_target, 1)
         self.assertEqual(result.reason, "food_out_of_depth_fov")

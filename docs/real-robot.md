@@ -46,7 +46,7 @@
 
 ### `cloud_io.py` — PCD/PLY 读写
 
-`read_cloud(path, units)` 支持 PCD 的 ASCII、binary、binary_compressed（LZF），以及 PLY 的 ASCII 和大小端二进制顶点。解析 XYZ、分量颜色或适配的打包 RGB，缺色时使用默认显示色。过滤无效 XYZ，要求至少四个有效点。`units` 由用户选择，米输入乘 1000 后统一输出毫米坐标和 uint8 RGB。`write_ply()` 导出 B 系毫米坐标和颜色，采用小端二进制 PLY。 [源码](../real_robot_control/pro630_control/cloud_io.py)
+`read_cloud(path, units)` 支持 PCD 的 ASCII、binary、binary_compressed（LZF），以及 PLY 的 ASCII 和大小端二进制顶点。解析 XYZ、分量颜色或适配的打包 RGB，缺色时使用默认显示色。过滤无效 XYZ，要求至少四个有效点。`units` 由用户选择，米输入乘 1000 后统一输出毫米坐标和 uint8 RGB。`write_ply()` 导出小端二进制 PLY，文件头标明工位 B 或 RGB 光学坐标。 [源码](../real_robot_control/pro630_control/cloud_io.py)
 
 ### `cloud_geometry.py` — 显示投影、ROI 控制点与高度
 
@@ -59,6 +59,7 @@
 - `read_transform_file()` 支持 JSON 4×4 数组、带矩阵名的 JSON 对象、空白分隔 TXT 和逗号分隔 CSV，验证刚体矩阵。`import_hand_eye()` 将 `T_FC` 写入毫米制规划配置，选择米制输入时只对平移列乘 1000。`set_camera_config()` 更新内参或深度范围，`write_json()` 通过临时文件替换目标 JSON。
 - `Scene` 记录毫米制点云坐标和颜色，可带采集该点云的 RGB、相机信息、校正器及规划配置。`import_scene()` 先统一点云单位，再应用 `T_B_cloud`，该变换把文件坐标系映到 B 系，平移列用毫米。载入新的变换文件后，对下次点云导入生效。
 - `capture_scene()` 在当前停稳位置获取一组已着色深度点。比较采集前后法兰位姿，差异超过 1 mm 或 0.3° 时返回错误。通过 `T_BD = T_BF_actual @ T_FC @ T_CD` 将点变到 B 系，最后转成毫米显示。这个场景覆盖当前相机观察到的可见表面。
+- `open_cloud_preview()` 保持同一个 RealSense 流并连续获取点云。连接机械臂时，使用每帧采集前后的法兰反馈检查静止状态并换算到工位 B。只接相机时，使用 `T_CD` 将点转到 RGB 光学系。`save_cloud_file()` 保存指定帧，写完临时文件后再替换目标文件。导入标记为 RGB 光学系的 PLY 时需要提供 `T_B_cloud`。
 - `Rectification` 根据设备 RGB 内参与畸变构造重映射，可对齐给定目标针孔内参。目标画幅需要与设备 RGB 分辨率一致。 `verify_food_coverage()` 根据候选预检的 Food ROI 投影，检查其包围矩形是否落在可用像素内。重映射使用 OpenCV，RGB 线性插值，对齐深度用最近邻。
 - `make_plan()` 组合 Food 三维边界、Tray 的四个 XY 角和盘面 Z、各层高度与张数、内参及可选采样覆盖。默认以烤盘 XY 包围范围采样，使用对齐 RGB 的深度模型，调用共享包 `motion_points_from_config()`。返回任务配置、`MotionPoint` 列表以及按层统计的生成数量。 [源码](../real_robot_control/pro630_control/workcell.py)
 
@@ -91,6 +92,10 @@
 | Food box / Tray box | 首次创建时开启拖框，已有区域直接编辑。Redraw box 才重新绘制已有区域。 |
 
 Food 保存为三维轴对齐边界。Tray 在视图中是一个由 XY 四角加单一 Z 高度构成的平面。两者基于工位 B 系毫米坐标。工具未启用时可以浏览点云。 `pose_frustums()` 根据每个候选的 `T_BC_target` 和相机内参绘制视锥，列表选中项使用单独的高亮颜色。视锥表示相机位置和朝向，可随点云一起旋转检查。 [源码](../real_robot_control/pro630_control/workstation/cloud_view.py)
+
+### `workstation/cloud_preview.py` — 独立实时预览与点云保存
+
+`CloudPreview` 在后台线程连续取点云，只保留最新一帧待显示数据。预览沿用点云画布的旋转、平移和缩放操作。点击 **Save point cloud** 时锁定当前显示帧，选定路径后把完整点云写到 PLY。关闭窗口会停止相机流。 [源码](../real_robot_control/pro630_control/workstation/cloud_preview.py)
 
 ### `workstation/settings.py` — 设备配置、桌面偏好与表单解析
 

@@ -128,16 +128,28 @@ def build_model_xml(cfg, meshdir=None):
     face_x = float(cam['flange_offset_m'])
     wrist_x = float(cam['wrist_face_offset_m'])
     terminal = np.asarray(cam['terminal_flange_size_m'], dtype=float)  # width_y, height_z
+    official = np.asarray(cam['official_adapter_size_m'], dtype=float)
+    official_boss = np.asarray(cam['official_adapter_boss_size_m'], dtype=float)
     plate = np.asarray(cam['adapter_size_m'], dtype=float)      # depth_x, width_y, height_z
     body = np.asarray(cam['body_size_m'], dtype=float)
-    terminal_center = (wrist_x + face_x) / 2.0
+    ring_front = wrist_x + float(cam['terminal_flange_depth_m'])
+    official_front = ring_front + float(cam['official_adapter_depth_m'])
+    boss_front = official_front - 0.0037
     plate_center = face_x + plate[0] / 2.0
     body_center = face_x + plate[0] + body[0] / 2.0
     body_front = face_x + plate[0] + body[0]
     E.SubElement(base,'geom',name='vis_terminal_flange',type='box',
-                 pos=numbers([terminal_center,0,0]),
-                 size=numbers([(face_x-wrist_x)/2,terminal[0]/2,terminal[1]/2]),
-                 rgba='.45 .47 .50 1',group='4',contype='0',conaffinity='0',mass='0')
+                 pos=numbers([(wrist_x+ring_front)/2,0,0]),
+                 size=numbers([(ring_front-wrist_x)/2,terminal[0]/2,terminal[1]/2]),
+                 rgba='.72 .73 .75 1',group='4',contype='0',conaffinity='0',mass='0')
+    E.SubElement(base,'geom',name='vis_official_adapter',type='box',
+                 pos=numbers([(ring_front+boss_front)/2,0,0]),
+                 size=numbers([(boss_front-ring_front)/2,official[0]/2,official[1]/2]),
+                 rgba='.14 .15 .16 1',group='4',contype='0',conaffinity='0',mass='0')
+    E.SubElement(base,'geom',name='vis_official_adapter_boss',type='box',
+                 pos=numbers([(boss_front+official_front)/2,0,0]),
+                 size=numbers([(official_front-boss_front)/2,official_boss[0]/2,official_boss[1]/2]),
+                 rgba='.20 .21 .22 1',group='4',contype='0',conaffinity='0',mass='0')
     E.SubElement(base,'geom',name='vis_mount_plate',type='box',pos=numbers([plate_center,0,0]),
                  size=numbers(plate/2),rgba='.62 .64 .66 1',group='4',contype='0',conaffinity='0',mass='0')
     E.SubElement(base,'geom',name='vis_d405_housing',type='box',pos=numbers([body_center,0,0]),

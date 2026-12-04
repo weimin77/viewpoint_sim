@@ -1,27 +1,63 @@
 {
-  "description": "MuJoCo + official myCobot Pro 630, open-top oven and internal rack; example calibration",
+  "description": "MuJoCo + official myCobot Pro 630, open-top oven and internal rack; 640x360 D405 calibrated directly in the flange frame",
   "robot": {
     "base_position_B_m": [-0.14, 0, 0],
-    "home_q_rad": [0, 0.4, -1.2, 0.4, -1.54, 0]
+    "home_q_rad": [0, 0.4, -1.2, 0.4, -1.54, 0],
+    "joint_mapping": {
+      "description": "Controller joint values to URDF joint values: q_urdf = signs * q_controller + offsets_deg. Identified on 2026-12-04 from twelve static poses (position residual 0.02 mm, board consistency 0.22 mm); the J6 sign was fixed by comparing camera images with the model.",
+      "signs": [1, 1, 1, 1, 1, -1],
+      "offsets_deg": [0.0, 90.0, 0.0, 90.0, 0.0, 0.0],
+      "verified": true
+    },
+    "tool": {
+      "description": "Flange (link6) to controller TCP. Left at identity as a declaration; the camera mount below is measured directly in the flange frame, so this transform is not used for rendering.",
+      "T_flange_tcp_mm": [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1]
+      ],
+      "verified": false
+    },
+    "base": {
+      "description": "Model base to controller base relation. Declared for the mapping work only; it is reported but not applied to geometry.",
+      "T_model_base_controller_base_mm": [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1]
+      ],
+      "verified": false
+    }
   },
   "camera": {
-    "description": "D405-like ideal aligned undistorted pinhole; intrinsics estimated from nominal FOV, replace by SDK intrinsics",
+    "description": "D405 aligned rectified pinhole at the 640x360 profile. Distortion is not modelled; the stream is treated as rectified and depth is aligned to RGB.",
     "rgb": {
       "width": 640,
       "height": 360,
-      "fx": 337.2,
-      "fy": 324.7,
-      "cx": 319.5,
-      "cy": 179.5
+      "fx": 327.52133178710938,
+      "fy": 327.20755004882812,
+      "cx": 321.96060180664062,
+      "cy": 183.80570983886719
     },
     "depth_range_m": [0.07, 0.5],
-    "mount": {
-      "translation_F_m": [0.075, 0, 0],
-      "rpy_FC_rad": [0, 1.5707963267948966, 0]
-    },
-    "housing_size_m": [0.042, 0.042, 0.023],
-    "bracket_size_m": [0.052, 0.014, 0.014],
-    "bracket_center_F_m": [0.026, 0, 0],
+    "T_FC": [
+      [-0.007330826668166819, 0.006187008819764056, 0.9999539888926022, 0.03712590155211553],
+      [-0.4085680242526901, 0.9126869559141518, -0.008642341257568117, 0.0053527608792783374],
+      [-0.9126984324181865, -0.4086125810912127, -0.004162935906578125, 0.0059883248624096105],
+      [0.0, 0.0, 0.0, 1.0]
+    ],
+    "calibration_note": "Measured 2026-12-04 with cv2.calibrateHandEye(PARK) from twelve static poses and URDF forward kinematics (no controller orientation). Board consistency 0.218 mm / 0.049 deg, reprojection 0.23 px, split-half 1.4 mm / 0.44 deg. Camera optical axis is the tool axis (flange +X of link6).",
+    "wrist_face_offset_m": -0.001,
+    "flange_offset_m": 0.0147,
+    "terminal_flange_size_m": [0.070, 0.070],
+    "terminal_flange_depth_m": 0.003,
+    "official_adapter_depth_m": 0.0127,
+    "official_adapter_boss_size_m": [0.056, 0.046],
+    "adapter_depth_m": 0.003,
+    "body_size_m": [0.023, 0.042, 0.042],
+    "lens_diameter_m": 0.022,
+    "lens_length_m": 0.004,
     "aligned_to_rgb": true
   },
   "roi": {
@@ -39,7 +75,7 @@
   "sampling": {
     "x_B_m": [0.24, 0.46],
     "y_B_m": [-0.12, 0.12],
-    "heights_above_tray_m": [0.261, 0.36, 0.42]
+    "heights_above_tray_m": [0.3, 0.36, 0.42]
   },
   "motion": {
     "collision_margin_m": 0.01

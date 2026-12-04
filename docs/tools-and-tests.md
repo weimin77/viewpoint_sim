@@ -33,6 +33,8 @@
 | --- | --- |
 | [`tests/test_mujoco_workcell.py`](../tests/test_mujoco_workcell.py) | 仿真配置、共享算法接入、URDF 与 MuJoCo 的 FK 一致性、RGB-D 和分割对齐、非居中内参、食材掩码、裁剪、位置伺服、碰撞路径、采集和回放回调。 |
 | [`tests/test_playback.py`](../tests/test_playback.py) | 速度更新、暂停、立即重放、终止、进度，以及英文界面主要控件的标签。 |
+| [`tests/test_web.py`](../tests/test_web.py) | 浏览器服务状态、图像和命令令牌，视角输入校验，只读遥测协议及失效状态。 |
+| [`tests/test_calibration.py`](../tests/test_calibration.py) | 刚体校验与投影、H 与 F 的合成顺序、report/project/reject 策略、640×360 默认绑定、旧 `camera.mount` 兼容、非刚体 `T_FC` 拒绝和 `frames` 报告。 |
 | [`real_viewpoint_planning/tests/test_planning.py`](../real_viewpoint_planning/tests/test_planning.py) | 分层采样确定性、配置补齐与单位兼容、欧拉角转换、批量筛选、到位复核、独立 Depth 内外参、刚体矩阵和针孔模型验证。 |
 | [`real_robot_control/tests/test_controller.py`](../real_robot_control/tests/test_controller.py) | 使用假 SDK 与时钟核对点位顺序、坐标和到位确认、停止、超时、异常及采图回调。 |
 | [`real_robot_control/tests/test_camera.py`](../real_robot_control/tests/test_camera.py) | 双流帧号推进、原始深度和机器人元数据保存、采图失败时关闭流且不提交该样本。 |

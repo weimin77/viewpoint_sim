@@ -6,6 +6,7 @@ import numpy as np
 
 from real_viewpoint_planning.viewpoint_planning.config import sampling_with_defaults
 
+from .calibration import CalibrationError, compose_camera_mount, rigid_metrics
 from .geometry import transform
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -22,6 +23,15 @@ _DEFAULTS = {
         "urdf": "assets/mycobot_pro_630/mycobot_pro_630.urdf",
         "srdf": "assets/mycobot_pro_630/mycobot.srdf",
         "flange_link": "link6",
+        "joint_mapping": {
+            "signs": [1, 1, 1, 1, 1, 1],
+            "offsets_deg": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            "verified": False,
+        },
+        "tool": {
+            "T_flange_tcp_mm": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+            "verified": False,
+        },
         "ik_starts": 8,
         "ik_position_tolerance_m": .0005,
         "ik_rotation_tolerance_deg": .1,
@@ -99,7 +109,44 @@ def _expand_config(cfg):
             raise ValueError("Specify roi.tray_z_B_m when corner heights span more than 1 mm")
         roi["tray_z_B_m"] = float(corners[:, 2].mean())
     cfg["sampling"] = sampling_with_defaults(cfg["sampling"])
+    _bind_camera_mount(cfg)
     return cfg
+
+
+def _bind_camera_mount(cfg):
+    """Resolve camera.hand_eye / camera.T_FC / camera.mount into one matrix.
+
+    The resolved matrix is stored in the expanded configuration so capture
+    metadata and reports record the exact mount that produced the images.
+    """
+    cam, robot = cfg["camera"], cfg["robot"]
+    if "hand_eye" in cam:
+        mount, report = compose_camera_mount(cam, robot)
+        cam["mount_matrix_m"] = mount.tolist()
+        cam["mount_source"] = "hand_eye"
+        cam["hand_eye_report"] = report
+        return
+    if "T_FC" in cam:
+        matrix = np.asarray(cam["T_FC"], dtype=float)
+        metrics = rigid_metrics(matrix)
+        if not metrics["rigid"]:
+            raise CalibrationError(
+                "camera.T_FC is not a proper rigid transform: "
+                f"det={metrics['determinant']:.9f}, "
+                f"|RtR-I|F={metrics['orthonormality_error']:.3e}")
+        cam["mount_matrix_m"] = matrix.tolist()
+        cam["mount_source"] = "T_FC"
+        return
+    if "mount" in cam:
+        mount = cam["mount"]
+        cam["mount_matrix_m"] = transform(mount["translation_F_m"],
+                                          mount["rpy_FC_rad"]).tolist()
+        cam["mount_source"] = "mount"
+        return
+    if "mount_matrix_m" in cam:
+        cam["mount_source"] = cam.get("mount_source", "matrix")
+        return
+    raise ValueError("Specify camera.hand_eye, camera.T_FC or camera.mount")
 
 
 def load_config(path=None):
@@ -110,6 +157,14 @@ def validate_config(cfg):
     cfg = _expand_config(cfg)
     if cfg['units']!='m_rad' or cfg['engine']!='mujoco' or cfg['robot']['model']!='myCobot Pro 630':
         raise ValueError('Expected MuJoCo / myCobot Pro 630, lengths in meters and angles in radians')
+    mapping = cfg['robot']['joint_mapping']
+    signs = np.asarray(mapping.get('signs'), dtype=float)
+    offsets = np.asarray(mapping.get('offsets_deg'), dtype=float)
+    if (signs.shape != (6,) or not np.isin(signs, (-1.0, 1.0)).all()
+            or offsets.shape != (6,) or not np.isfinite(offsets).all()
+            or type(mapping.get('verified')) is not bool):
+        raise ValueError('robot.joint_mapping needs six +/-1 signs, six finite offsets in degrees, '
+                         'and a boolean verified flag')
     cam=cfg['camera']
     if cam['rgb']!=cam['depth'] or not np.allclose(cam['T_CD'],np.eye(4)):
         raise ValueError('This version requires aligned RGB/Depth with equal intrinsics and T_CD=I')
@@ -135,8 +190,32 @@ def validate_config(cfg):
     return cfg
 
 
+def joint_mapping(cfg):
+    """Return ``(signs, offsets_deg)`` for the controller to URDF joint mapping."""
+    mapping = cfg['robot']['joint_mapping']
+    return np.asarray(mapping['signs'], dtype=float), np.asarray(mapping['offsets_deg'], dtype=float)
+
+
+def apply_joint_mapping(cfg, joints_deg):
+    """Convert six controller joint angles (deg) to URDF joint angles (deg)."""
+    signs, offsets = joint_mapping(cfg)
+    values = np.asarray(joints_deg, dtype=float)
+    if values.shape != (6,) or not np.isfinite(values).all():
+        raise ValueError('Expected six finite controller joint angles in degrees')
+    return signs * values + offsets
+
+
 def mount_transform(cfg):
-    m=cfg['camera']['mount'];return transform(m['translation_F_m'],m['rpy_FC_rad'])
+    cam = cfg['camera']
+    matrix = cam.get('mount_matrix_m')
+    if matrix is not None:
+        return np.asarray(matrix, dtype=float)
+    if 'hand_eye' in cam:
+        return compose_camera_mount(cam, cfg.get('robot', {}))[0]
+    if 'T_FC' in cam:
+        return np.asarray(cam['T_FC'], dtype=float)
+    m = cam['mount']
+    return transform(m['translation_F_m'], m['rpy_FC_rad'])
 
 
 def clone(cfg):return copy.deepcopy(cfg)

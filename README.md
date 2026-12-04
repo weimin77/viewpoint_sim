@@ -27,6 +27,24 @@ powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 
 仿真桌面需要 Tkinter 和可用的图形显示。窗口里点 **Run capture** 开始采集，**Camera Preview** 会显示最近保存的 RGB 图像。配置路径留空会使用 `configs/default.json`，输出路径留空会创建 `outputs/desktop_*`。采集完成后点 **Replay** 回放本次结果。
 
+### 浏览器仿真
+
+在仓库根目录启动服务，然后打开 `http://127.0.0.1:8765/`：
+
+```powershell
+.\.venv\Scripts\python.exe -m viewpoint_sim web
+```
+
+页面使用同一 MuJoCo 场景，支持拖动视角、模拟采集、停止和回放本次采集，并显示法兰位置与关节角。采集结果写入服务端的 `outputs/web_*`。可用 `--config` 指定仿真配置、`--speed` 调整回放速度、`--port` 修改端口。
+
+如需显示实机只读反馈，增加 `--robot-host <RoboFlow地址>`。右侧默认每秒读取一次使能、运动状态、六轴角度和 TCP，并在独立 MuJoCo 模型中显示。适配器**复用一条持久 TCP 连接**，失败才重连，并按 1→2→4…秒退避到 30 秒上限——如果每次采样都新建连接，会让 RoboFlow 的 socket 解析器在几分钟内崩溃（SIGSEGV，`SocketParser::OnRecvData`）。同一台机器人只应运行一个轮询服务。断线、超时或未使能时标记离线，保留最后画面但不代表当前姿态。两个视图均可独立旋转、平移和缩放。当前直接按轴序映射角度，尚未验证关节零位、方向、TCP 或工位变换，不能视为已完成的数字孪生或用于实机安全判断。仿真通过也不能证明实机路径安全；网页不发送实机运动指令。
+
+增量开发接口：`GET /api/v1/simulation` 返回仿真状态；`GET /api/v1/telemetry` 返回 `status`、`message`、`joints_deg`、`tcp_pose`、`enabled`、`moving`、`received_unix_s`、`age_s`、`mapping` 和 `source`；`tcp_pose` 是控制器基座系 TCP 的 `[x, y, z, rx, ry, rz]`，单位分别为 mm 和 deg，旋转约定为 Rz·Ry·Rx。关节和 TCP 顺序读取，并非同步快照，不能用于运动安全判断。`GET /api/v1/live.jpg` 返回最近反馈渲染图。`viewpoint_sim.telemetry.LiveTwin` 使用提供 `read()` 的遥测源，便于替换或扩展，服务器禁用实机遥测时仍可独立运行仿真。离线状态和数据时间必须一起判断。
+
+若需让可信局域网内其他设备访问，用 `--host 0.0.0.0` 监听所有网卡，启动日志会列出本机当前全部可用地址，客户端访问 `http://<该地址>:8765/`。服务**没有身份认证或 TLS**，不要暴露到公网或不可信网络；访问者可启动和停止仿真任务、读取遥测。部署到 VPS 前须另加认证、TLS 和访问隔离；VPS 环境也需要 MuJoCo 支持的离屏渲染环境。
+
+公司 Wi-Fi 是动态 IP：**本机地址变了**用新地址访问即可；**树莓派地址变了**时，`--robot-host` 可以给一组候选（逗号分隔），适配器按顺序尝试并记住成功的一个，例如 `--robot-host 10.12.94.245,raspberrypi.local`。`raspberrypi.local` 依赖 mDNS：树莓派侧 avahi 已在运行，Linux/macOS 通常可直接解析，本机 Windows 目前解析不了，所以最稳妥的仍是让 IT 给树莓派做 DHCP 保留，或现场用 `mstsc` / `ssh` 查到当前地址后再填。**同一台机器人只运行一个轮询服务**。 [遥测源码](viewpoint_sim/telemetry.py)
+
 ### 命令行采集和回放
 
 下面的短任务使用 [扰动与裁剪配置](configs/jitter_and_crop.json)，目标是在盘面上方约 330 mm 的一层采两张。输出目录应当是新建的或为空。Linux/WSL 上没有桌面窗口时可用 EGL 离屏渲染。
@@ -52,7 +70,7 @@ MUJOCO_GL=egl .venv/bin/python -m viewpoint_sim replay \
 
 ### 场景和模型
 
-- [默认场景](configs/default.json) 使用顶部开放的烤箱工位。三层采样高度相对盘面为 261、360、420 mm，每层目标 4 个视点。原始分辨率为 640×360，默认使用位置伺服，裁剪关闭。
+- [默认场景](configs/default.json) 使用顶部开放的烤箱工位。三层采样高度相对盘面为 300、360、420 mm，每层目标 4 个视点。这个高度是仿真工位 B 系里相机光心到盘面的距离，不是到标定板的距离；640×360 真实内参下，261 mm 时食材 ROI 整盒入画的概率只有 18%，300 mm 起为 100%。原始分辨率为 640×360，默认使用位置伺服，裁剪关闭。
 - 仿真 JSON 中的长度按米填写，角度按字段后缀使用弧度或度。可用 `"extends": "default"` 编写覆盖配置。对象逐字段合并，数组整体替换。每次采集会保存展开后的配置。
 - 使用 `view` 可以查看模型和操作关节。也可以按当前配置导出带相对网格路径的 MJCF。
 
@@ -60,6 +78,24 @@ MUJOCO_GL=egl .venv/bin/python -m viewpoint_sim replay \
 .venv/bin/python -m viewpoint_sim view
 .venv/bin/python -m viewpoint_sim export-model --output models/default_scene.xml
 ```
+
+### 相机标定绑定
+
+[默认配置](configs/default.json) 直接使用 **2026-12-04 实测的法兰→相机矩阵** `camera.T_FC`（米，内参 640×360）。这次标定不再依赖控制器姿态：用 12 个静止位姿、URDF 正运动学算出的法兰位姿和棋盘角点做 `cv2.calibrateHandEye`，棋盘在基座系的一致性 **0.218 mm / 0.049°**，重投影 0.23 px，奇偶分割互检 1.4 mm / 0.44°。
+
+```text
+T_FC 平移 (37.13, 5.35, 5.99) mm；相机光轴 = link6 的 +X（工具轴）
+```
+
+关节映射同样写进配置：`robot.joint_mapping` 用 `q_urdf = signs * q_controller + offsets_deg`，本次识别为 `[1,1,1,1,1,-1]`（J6 反向）与 `[0,90,0,90,0,0]` 度。J2/J4 的 90° 零位由 12 个位姿的位置残差 0.02 mm 确定；J6 符号只影响姿态、不影响末端位置，由相机图像比对确定。`verified: true` 后，网页右侧的标记会从 `UNVERIFIED` 变为 `VERIFIED`。
+
+查看当前标定链，不连接实机：
+
+```powershell
+.\.venv\Scripts\python.exe -m viewpoint_sim frames
+```
+
+`frames` 打印 `T_FC`、刚体校验、模型光心位置和 `robot.base` 的声明状态。控制器姿态输出与 URDF 法兰姿态在宽工作空间内不一致（相对旋转角可差数十度），这条通道目前只用于记录，不参与几何；相机安装以实测 `T_FC` 为准。实机规划配置 [config.json](real_viewpoint_planning/viewpoint_planning/config.json) 仍是归档 640×360 口径，待换成同一实测矩阵。
 
 ## 2. 实机工作站
 
@@ -152,7 +188,7 @@ first_layer_poses = [point.pose for point in points if point.height_index == 0]
 | 路径 | 职责 |
 |---|---|
 | [`real_viewpoint_planning/viewpoint_planning/`](real_viewpoint_planning/viewpoint_planning/) | 两条采集流程共用的候选采样、Look-at、ROI 和视场筛选、光轴去重。对接接口见 [规划包说明](real_viewpoint_planning/README.md)。 |
-| [`viewpoint_sim/`](viewpoint_sim/) | MuJoCo 建模、运动学、碰撞、采图和回放。`cli.py` 是命令入口，`replay.py` 执行回放，`desktop.py` 是仿真桌面，`widgets.py` 是两套界面共用的控件。 |
+| [`viewpoint_sim/`](viewpoint_sim/) | MuJoCo 建模、运动学、碰撞、采图和回放。`cli.py` 是命令入口，`calibration.py` 负责手眼与法兰/TCP 帧的绑定和校验，`replay.py` 执行回放，`desktop.py` 是仿真桌面，`widgets.py` 是两套界面共用的控件。 |
 | [`real_robot_control/pro630_control/`](real_robot_control/pro630_control/) | RoboFlow 控制、RealSense 取帧、点云读写和工位坐标转换。 |
 | [`real_robot_control/pro630_control/workstation/`](real_robot_control/pro630_control/workstation/) | 实机桌面流程、布局、设置、点云交互和采集执行。 |
 | [`assets/`](assets/)、[`scripts/`](scripts/) | 模型与资源，安装、硬件探测和结果验证脚本。 |

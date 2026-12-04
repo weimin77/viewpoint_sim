@@ -20,6 +20,7 @@ packages = ["viewpoint_sim", "viewpoint_sim.assets", "viewpoint_sim.configs", "r
 "viewpoint_sim.configs" = "configs"
 
 [tool.setuptools.package-data]
+"viewpoint_sim" = ["web.html"]
 "viewpoint_sim.assets" = ["mycobot_pro_630/*.urdf", "mycobot_pro_630/*.srdf", "mycobot_pro_630/*.obj", "mycobot_pro_630/*.json", "mycobot_pro_630/*.yaml", "mycobot_pro_630/LICENSE", "fonts/*.woff", "fonts/*.txt", "fonts/*.json"]
 "viewpoint_sim.configs" = ["*.json"]
 "real_viewpoint_planning.viewpoint_planning" = ["config.json"]

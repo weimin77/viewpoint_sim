@@ -102,7 +102,9 @@ def _write_candidate(log, state):
     log.flush()
 
 
-def run(world, output, *, poll=None, on_capture=None):
+def run(world, output, *, poll=None, on_capture=None, after_view=None):
+    """Plan views in layers. ``after_view(record, world)`` runs as soon as one
+    view is accepted, so a real robot can execute it before planning continues."""
     output = Path(output)
     if output.exists() and any(output.iterdir()):
         raise FileExistsError(f"Output directory is not empty: {output}. Choose a new --output.")
@@ -202,6 +204,8 @@ def run(world, output, *, poll=None, on_capture=None):
                 _write_candidate(log, state)
                 if state["accepted"] and on_capture is not None:
                     on_capture(record, capture["rgb"])
+                if state["accepted"] and after_view is not None:
+                    after_view(record, world)
             heights.append(height_row(h, count, s["target_per_height"], attempts, failures))
             print(f"Height {h:.3f} m finished: {count}/{s['target_per_height']}; rejected {dict(failures)}",flush=True)
     summary = build_summary(cfg, heights, accepted, all_axes,

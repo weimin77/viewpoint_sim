@@ -100,7 +100,7 @@ for candidate in planner.iter_candidates(height_index=0):
 
 - 示例 JSON 在顶部用 `"units": "mm"` 声明长度为毫米，长度字段无需单位后缀。加载时转换成米，位姿接口的平移仍用米。相机内参用像素，安装 RPY 用弧度，角度阈值字段按名称用度。旧的 `"units": "mm_rad"` 也能加载。
 - 所有变换用 4×4 矩阵和列向量约定，`T_AB` 将 B 系的点变到 A 系。B 是以 +Z 向上的工位参考系，F 是法兰，C 是 RGB 光学系，D 是 Depth 光学系。两路光学坐标均为 +X 右、+Y 下、+Z 前。
-- 把毫米制标定矩阵填入 `camera.T_FC`，其中右上角三个平移量用毫米，旋转部分保持原值。如果标定给的是法兰到相机的 `T_CF`，先求逆再填入。旧米制配置可继续用 `camera.T_FC` 或 `camera.mount`。模块先把安装平移换算成米，再按 `T_BF_target = T_BC_target @ inv(T_FC)` 算法兰目标，按 `T_BC_actual = T_BF_actual @ T_FC` 还原实际相机位姿。运动方和 ROI 测量方须使用同一 B 系。
+- 把毫米制标定矩阵填入 `camera.T_FC`，其中右上角三个平移量用毫米，旋转部分保持原值。如果标定给的是法兰到相机的 `T_CF`，先求逆再填入。旧米制配置可继续用 `camera.T_FC` 或 `camera.mount`。模块先把安装平移换算成米，再按 `T_BF_target = T_BC_target @ inv(T_FC)` 算法兰目标，按 `T_BC_actual = T_BF_actual @ T_FC` 还原实际相机位姿。运动方和 ROI 测量方须使用同一 B 系。随包配置已填入本项目归档的 640×360 结果，`calibration` 字段记录来源和约 8.3e-7 的旋转投影修正；更换分辨率或重新标定后须同时替换 `T_FC` 与 `camera.rgb`。控制器侧的 `T_F_tcp` 必须与这里的假设一致，否则手眼矩阵立即失效。
 - `camera.rgb` 填去畸变后 RGB 的尺寸和内参。已按同一去畸变 RGB 像素网格对齐的深度可以用 `aligned_to_rgb: true`，只需填一套内参。这个模式检查对齐画幅内的几何覆盖，实际深度空洞由采集方验收。需要单独检查原始 Depth 的视野时，删去该开关，填写 `camera.depth` 和 `camera.T_CD`。后者把 Depth 光学系变到 RGB 光学系，只有平移列用毫米。深度有效区间用 `camera.depth_range`。
 - 在同一 B 系下填写 `roi.food_min_B`、`roi.food_max_B` 和按边界顺序排列的 `roi.tray_corners_B`。烤盘四角的 Z 跨度不超过 1 mm 时，默认用平均值作高度基准。超过 1 mm 时须填写 `roi.tray_z_B`。Food ROI 外扩量可用 `roi.margin` 覆盖。
 - 在 `sampling` 填写 `x_B`、`y_B` 和 `heights_above_tray`。想开启 Z 扰动时填写 `z_jitter`。

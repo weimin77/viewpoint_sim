@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viewpoint Digital Twin</title>
+<style>
+  :root{color-scheme:dark;--bg:#0b111a;--panel:#111b28;--line:#2b394a;--text:#e4eaf1;--muted:#99a9b9;--accent:#8ab9dd;--amber:#e7bf83}
+  *{box-sizing:border-box} [hidden]{display:none!important} body{margin:0;background-color:var(--bg);background-image:linear-gradient(#ffffff04 1px,transparent 1px),linear-gradient(90deg,#ffffff04 1px,transparent 1px);background-size:48px 48px;color:var(--text);font:14px "Segoe UI","Microsoft YaHei",sans-serif}
+  .shell{max-width:1920px;height:100dvh;margin:auto;padding:14px 22px 10px;display:flex;flex-direction:column;gap:12px} .top{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:1px solid var(--line);padding-bottom:12px}
+  .brand{display:flex;align-items:center;gap:14px}.logo{width:42px;height:42px;display:grid;place-items:center;border:1px solid #405669;border-radius:8px;background:#152332;color:#a6c5dc}.logo svg{width:27px;height:27px}
+  .eyebrow{font-size:10px;font-weight:700;letter-spacing:.18em;color:#90b2cb;text-transform:uppercase} h1{font-size:20px;letter-spacing:.02em;margin:4px 0 0} .top-right{display:flex;align-items:center;gap:16px}
+  .badge{border:1px solid #405264;border-radius:100px;padding:7px 12px;color:#bed3e0;font-size:11px;letter-spacing:.05em}.dot{display:inline-block;width:7px;height:7px;background:var(--accent);border-radius:50%;margin-right:7px}
+  .hero{display:flex;justify-content:space-between;align-items:center;gap:16px}.hero h2{font-size:20px;margin:3px 0}.hero p{margin:0;color:var(--muted);font-size:11px;line-height:1.4}.actions{display:flex;gap:7px;flex-wrap:wrap}
+  button{font:inherit;border:1px solid #3a4b5e;background:#1a2939;color:#dcebf6;padding:10px 15px;border-radius:8px;cursor:pointer} button:hover:not(:disabled){border-color:#8ab9dd} button.primary{background:#315c7e;color:#f2f7fb;border-color:#497b9f;font-weight:700} button:disabled{opacity:.42;cursor:not-allowed}
+  main{flex:1;min-height:0}.views{height:100%;display:grid;grid-template-columns:minmax(0,1fr) clamp(205px,23vw,300px) minmax(0,1fr);gap:10px}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .view-card{display:flex;flex-direction:column;min-height:0}.card-head{display:flex;align-items:center;justify-content:space-between;padding:11px 13px;gap:8px}.title{font-weight:700;font-size:14px}.subtitle{font-size:10px;color:var(--muted);margin-top:3px}.tag{font-size:10px;letter-spacing:.1em;color:var(--accent);padding:5px 8px;border:1px solid #38566f;background:#182d3e;border-radius:5px}
+  .tag.warning{color:var(--amber);background:#33291a;border-color:#6d5130}.screen{position:relative;background:#080e17;flex:1;min-height:0;overflow:hidden;border-block:1px solid #203044}
+  .screen img{width:100%;height:100%;object-fit:cover;display:block;touch-action:none;user-select:none;-webkit-user-drag:none;cursor:grab}.screen img:active{cursor:grabbing}.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#8da2b6;pointer-events:none;background:#101b28}
+  .overlay{position:absolute;left:15px;bottom:13px;font-size:10px;letter-spacing:.1em;color:#b9ced8;background:#0a1322b8;padding:6px 9px;border-radius:4px;pointer-events:none}
+  .card-foot{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:9px 12px;font-size:10px;color:var(--muted)} .card-foot strong{color:#dbe9f4;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:32%}
+  .view-controls{display:flex;gap:5px}.view-controls button{padding:4px 8px;font-size:10px;background:#17283a}
+  .comparison{display:flex;flex-direction:column;min-height:0;padding:clamp(10px,1.2vh,16px);gap:clamp(6px,1vh,12px)}.comparison h3{margin:0;font-size:10px;letter-spacing:.13em;color:#9eb3c5;text-transform:uppercase}.metric{flex:1 1 0;display:flex;flex-direction:column;justify-content:center;min-height:min-content;padding:6px 0;border-bottom:1px solid var(--line)}.metric h4{margin:0 0 3px;color:#d9e8f4;font-size:13px}.capture-preview{flex:1.5 1 0;display:flex;flex-direction:column;justify-content:center;min-height:min-content;gap:5px}.capture-preview .small{overflow-wrap:anywhere}.result-path{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .numbers{font-variant-numeric:tabular-nums;font-size:clamp(12px,1.4vh,14px);line-height:1.4;color:#e3f1fa;overflow-wrap:anywhere}.small{color:var(--muted);font-size:clamp(10px,1.15vh,12px);line-height:1.35;margin-top:3px}.status{color:var(--accent)}.warn{color:var(--amber)}.error{color:#ffaaa9}
+  .bottom{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#8da2b6;font-size:10px;line-height:1.3}.bottom strong{color:#c6d9e8}.credit{color:#6f8296;font-size:9px;letter-spacing:.06em;white-space:nowrap}.thumb{display:block;width:100%;height:auto;object-fit:contain;background:#080e17;border-radius:5px}
+  @media(max-width:1100px){.shell{padding-inline:14px}.card-foot .hint{display:none}.top-right .badge:last-child{display:none}.hero p{max-width:410px}.logo{width:36px;height:36px}.eyebrow{font-size:9px}}
+  @media(min-width:761px) and (max-height:650px){.shell{padding-block:8px;gap:7px}.top{padding-bottom:7px}.hero p{display:none}.hero h2{font-size:17px}.comparison{gap:4px;padding:8px;overflow-y:auto}.comparison h3{font-size:9px}.metric{padding:3px 0}.metric h4{font-size:11px;margin-bottom:1px}.numbers{font-size:11px;line-height:1.25}.small{font-size:9px;line-height:1.2;margin-top:2px}.card-head{padding-block:8px}.card-foot{padding-block:7px}}
+  @media(max-width:760px),(max-height:520px){.shell{height:auto;min-height:100dvh}.views{height:auto;grid-template-columns:1fr}.screen{min-height:260px;aspect-ratio:3/2}.comparison{min-height:0}.metric,.capture-preview{flex:none}.hero{align-items:start;flex-direction:column}.top-right{display:none}.bottom{flex-direction:column}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <div class="brand"><div class="logo" role="img" aria-label="烤箱仿真"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="24" height="26" rx="2"/><path d="M4 10h24M8 6.5h2m3 0h2m8 0h1"/><rect x="8" y="13" width="16" height="12" rx="1"/><path d="M10 22h12M12 19c0-1 1-1.5 1-2.5m3 2.5c0-1 1-1.5 1-2.5m3 2.5c0-1 1-1.5 1-2.5"/></svg></div><div><div class="eyebrow">Oven workcell / MuJoCo simulation</div><h1>VIEWPOINT / DIGITAL TWIN</h1></div></div>
+    <div class="top-right"><span class="badge"><span class="dot"></span>MUJOCO SIMULATION</span><span class="badge">MYCOBOT PRO 630</span></div>
+  </header>
+  <div class="hero"><div><div class="eyebrow">Simulation &amp; telemetry</div><h2>双空间 · 运动可视化</h2><p>左侧仿真预演，右侧独立显示实机只读反馈。两个视图均可旋转、平移和缩放。</p></div>
+    <div class="actions"><button class="primary" id="capture">运行仿真采集</button><button id="replay" disabled>回放轨迹</button><button id="stop" disabled>停止仿真</button><button id="realcap">实机采图</button><button id="realrun" title="按仿真规划点逐个驱动实机并采图">实机数采</button></div>
+  </div>
+  <main>
+    <div class="views">
+      <section class="card view-card"><div class="card-head"><div><div class="title">仿真预演</div><div class="subtitle">VIRTUAL PLANNING / SIMULATION</div></div><span class="tag">SIMULATION</span></div>
+        <div class="screen"><img id="scene" draggable="false" alt="仿真预演空间"><span class="overlay">SIMULATION ONLY</span></div>
+        <div class="card-foot"><span class="hint">左键旋转 / 右键平移 / 滚轮缩放</span><span class="view-controls"><button data-view="scene" data-preset="home">默认</button><button data-view="scene" data-preset="top">俯视</button><button data-view="scene" data-preset="front">正视</button></span><strong id="sim-state">正在连接</strong></div>
+      </section>
+      <aside class="card comparison" aria-label="仿真与实机数据对比">
+        <h3>STATE COMPARISON / 数据对比</h3>
+        <section class="metric"><h4>仿真预演</h4><div class="small">法兰 · 工位 B / mm</div><div id="flange" class="numbers">—</div><div class="small">仿真关节 / deg</div><div id="joints" class="numbers">—</div></section>
+        <section class="metric"><h4>实机遥测</h4><div class="small">实机关节 / deg</div><div id="live-joints" class="numbers">—</div><div class="small">控制器 TCP · 基座系 XYZ / mm</div><div id="live-tcp-xyz" class="numbers">—</div><div class="small">TCP RX RY RZ / deg</div><div id="live-tcp-rpy" class="numbers">—</div><div class="small" id="live-detail">未配置实机遥测。</div><div class="small warn">关节与 TCP 依次读取，非同步；关节映射状态见右侧标记。不用于实机安全判断。</div></section>
+        <section class="capture-preview"><h3>CAPTURE PREVIEW / 仿真采集</h3><img id="camera" class="thumb" alt="仿真相机采集" hidden><div id="camera-label" class="small">运行仿真采集后显示图像。</div><div class="small result-path" id="result-line">结果：<span id="result">—</span></div></section>
+        <section class="capture-preview"><h3>REAL CAPTURE / 实机图像</h3><img id="realcap-img" class="thumb" alt="实机相机采集" hidden><div id="realcap-label" class="small">点“实机采图”按需抓取一帧（需要 --pi-ssh）。</div><div id="real-run-line" class="small">实机数采未运行。</div></section>
+      </aside>
+      <section class="card view-card"><div class="card-head"><div><div class="title">实机动态跟随</div><div class="subtitle">LIVE TELEMETRY / READ-ONLY</div></div><span class="tag warning" id="live-badge">OFFLINE</span></div>
+        <div class="screen"><img id="live" draggable="false" alt="实机反馈仿真空间"><div class="empty" id="live-empty"><div>等待实机关节反馈<br><small>仅在启用只读遥测后显示</small></div></div><span class="overlay" id="live-overlay">JOINT MAPPING</span></div>
+        <div class="card-foot"><span class="hint">左键旋转 / 右键平移 / 滚轮缩放</span><span class="view-controls"><button data-view="live" data-preset="home">默认</button><button data-view="live" data-preset="top">俯视</button><button data-view="live" data-preset="front">正视</button></span><strong id="live-state">未配置</strong></div>
+      </section>
+    </div>
+  </main>
+  <footer class="bottom"><span id="status" class="status" role="status">正在连接...</span><span><strong>安全提示</strong> · “实机数采”会驱动机械臂，请在急停旁；仿真通过不等于实机路径安全。</span><span class="credit">From AI-Group By liguiqi&amp;weimin&amp;zhangchen</span></footer>
+</div>
+<script>
+const token="__TOKEN__";
+const $=id=>document.getElementById(id);
+let lastView=null,requestError="",lastLiveFrame=false;
+async function post(path,body={},update=true){
+ try{const response=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json","X-Simulation-Token":token},body:JSON.stringify(body)});
+ const data=await response.json();if(!response.ok)throw Error(data.error);requestError="";if(update)await refresh();return true;}
+ catch(error){requestError=error.message;$("status").textContent=requestError;$("status").className="error";return false;}
+}
+$("capture").onclick=()=>post("/api/capture");$("replay").onclick=()=>post("/api/replay");$("stop").onclick=()=>post("/api/stop");
+$("realcap").onclick=async()=>{ const started=await post("/api/v1/real-capture",{},false);
+ if(!started)return;
+ $("realcap").disabled=true;$("realcap-label").textContent="采集中…";
+ const again=()=>setTimeout(check,800);
+ const check=async()=>{
+  let status;try{status=await (await fetch("/api/v1/real-capture",{cache:"no-store"})).json();}catch(error){again();return;}
+  if(!status.configured){$("realcap").disabled=false;$("realcap-label").textContent=status.message||"需要 --pi-ssh";return;}
+  if(status.busy){again();return;}
+  $("realcap").disabled=false;
+  if(status.ok){$("realcap-img").hidden=false;$("realcap-img").src="/api/v1/real-capture.jpg?t="+Date.now();$("realcap-label").textContent="实机图像 · "+(status.captured_utc||"");}
+  else{$("realcap-label").textContent=status.message||"采集失败";}
+ };
+ again();
+};
+let realRunImage=null;
+$("realrun").onclick=async()=>{
+ if(!confirm("这会按仿真规划点逐个驱动实机运动并采图：speed 200、逐点握手确认、任一点失败即中止。\n\n请确认工作空间已清空、有人在急停旁。继续？"))return;
+ const started=await post("/api/v1/real-run",{},false);
+ if(!started)return;
+ $("realrun").disabled=true;$("real-run-line").textContent="已启动：仿真规划中…";
+};
+async function refresh(){
+ try{
+  const [a,b]=await Promise.all([fetch("/api/state",{cache:"no-store"}),fetch("/api/v1/telemetry",{cache:"no-store"})]);
+  if(!a.ok||!b.ok)throw Error("服务状态不可用");
+  const state=await a.json(),live=await b.json();
+  $("capture").disabled=state.busy;$("replay").disabled=state.busy||!state.result;$("stop").disabled=!state.busy;
+  const rr=state.real_run||{};
+  $("realrun").disabled=!!(rr.busy||state.busy);
+  if(rr.status==="running")$("real-run-line").textContent="实机数采：规划并逐点执行 "+(rr.done||0)+"/≤"+(rr.total||0)+(rr.current?" · "+rr.current:"")+" · speed "+(rr.speed||"");
+  else if(rr.status==="complete")$("real-run-line").textContent="实机数采完成 "+(rr.done||0)+"/"+(rr.total||0);
+  else if(rr.status==="failed")$("real-run-line").textContent="实机数采失败并已停止："+(rr.message||"");
+  else if(rr.status==="unavailable")$("real-run-line").textContent="实机数采未启用（需要 --pi-ssh 与 --robot-host）。";
+  if(rr.last_image&&rr.last_image!==realRunImage){realRunImage=rr.last_image;$("realcap-img").hidden=false;$("realcap-img").src="/api/v1/real-run.jpg?t="+Date.now();$("realcap-label").textContent="实机数采图 · "+rr.last_image;}
+  $("flange").textContent=state.flange_mm.join("  /  ")||"—";$("joints").textContent=state.joints_deg.join("  /  ")||"—";
+  $("result").textContent=state.result||"—";$("result-line").title=state.result||"";$("sim-state").textContent=state.status;
+  $("status").textContent=requestError||state.status;$("status").className=requestError||state.status.startsWith("Failed")?"error":"status";
+  if(state.view&&state.view!==lastView){lastView=state.view;$("camera").hidden=false;$("camera").src="/api/camera.jpg?t="+Date.now();$("camera-label").textContent="模拟图像 · "+state.view}
+  if(!state.view)lastView=null;
+  $("live-badge").textContent=live.status.toUpperCase();$("live-badge").className="tag"+(live.status==="live"?"":" warning");
+  $("live-state").textContent=live.message;$("live-joints").textContent=live.joints_deg?live.joints_deg.map(x=>Number(x).toFixed(2)).join("  /  "):"—";
+  $("live-overlay").textContent="JOINT MAPPING "+(live.mapping==="verified"?"VERIFIED":"UNVERIFIED");
+  $("live-tcp-xyz").textContent=live.tcp_pose?live.tcp_pose.slice(0,3).map(x=>Number(x).toFixed(2)).join("  /  "):"—";
+  $("live-tcp-rpy").textContent=live.tcp_pose?live.tcp_pose.slice(3).map(x=>Number(x).toFixed(2)).join("  /  "):"—";
+  $("live-detail").textContent=live.age_s===null?live.message:`${live.message} · 更新于 ${live.age_s.toFixed(2)} 秒前${live.moving===null?"":live.moving?" · 运动中":" · 静止"}`;
+  if(live.received_unix_s&&!lastLiveFrame){lastLiveFrame=true;$("live-empty").hidden=true;streamImage("live","/api/v1/live.jpg");}
+ }catch(error){$("status").textContent="连接错误: "+error.message;$("status").className="error";$("live-badge").textContent="OFFLINE";$("live-badge").className="tag warning";}
+}
+function controls(id,path){
+ const image=$(id);let pointer=null,sending=false;const queue=[];
+ const clamp=value=>Math.max(-1,Math.min(1,value));
+ async function flush(){
+  if(sending)return;sending=true;
+  while(queue.length){
+   const next=queue[0],dx=clamp(next.dx),dy=clamp(next.dy);
+   next.dx-=dx;next.dy-=dy;
+   if(Math.abs(next.dx)<1e-10&&Math.abs(next.dy)<1e-10)queue.shift();
+   if(!await post(path,{action:next.action,dx,dy},false)){queue.length=0;break;}
+  }
+  sending=false;
+ }
+ function move(action,dx=0,dy=0){
+  const last=queue[queue.length-1];
+  if(last&&last.action===action&&["rotate","pan","zoom"].includes(action)){last.dx+=dx;last.dy+=dy;}
+  else queue.push({action,dx,dy});
+  flush();
+ }
+ image.addEventListener("contextmenu",event=>event.preventDefault());
+ image.addEventListener("dragstart",event=>event.preventDefault());
+ image.addEventListener("pointerdown",event=>{if(event.button!==0&&event.button!==2)return;event.preventDefault();pointer={x:event.clientX,y:event.clientY,pan:event.button===2};image.setPointerCapture(event.pointerId)});
+ image.addEventListener("pointermove",event=>{if(!pointer)return;const h=Math.max(1,image.clientHeight),dx=(event.clientX-pointer.x)/h,dy=(event.clientY-pointer.y)/h;pointer.x=event.clientX;pointer.y=event.clientY;move(pointer.pan?"pan":"rotate",dx,dy)});
+ image.addEventListener("pointerup",()=>pointer=null);image.addEventListener("pointercancel",()=>pointer=null);
+ image.addEventListener("lostpointercapture",()=>pointer=null);
+ image.addEventListener("wheel",event=>{event.preventDefault();move("zoom",0,event.deltaY>0?-.05:.05)},{passive:false});
+ document.querySelectorAll(`[data-view="${id}"][data-preset]`).forEach(button=>button.onclick=()=>move(button.dataset.preset));
+}
+controls("scene","/api/camera");controls("live","/api/v1/live-camera");
+function streamImage(id,path){
+ const image=$(id);
+ const next=()=>{image.src=path+"?t="+Date.now();};
+ image.onload=()=>setTimeout(next,100);
+ image.onerror=()=>setTimeout(next,500);
+ next();
+}
+refresh();setInterval(refresh,500);
+streamImage("scene","/api/scene.jpg");
+</script>
+</body>
+</html>

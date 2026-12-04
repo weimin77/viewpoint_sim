@@ -21,8 +21,8 @@ class FakeSimulation:
     def __init__(self):
         self.started = []
 
-    def start(self, action):
-        self.started.append(action)
+    def start(self, action, real=False):
+        self.started.append((action, real))
 
     def snapshot(self):
         return {"busy": False, "status": "Ready"}
@@ -64,7 +64,7 @@ class WebHandlerTests(unittest.TestCase):
         request.add_header("X-Simulation-Token", "test-token")
         with urlopen(request) as response:
             self.assertTrue(json.load(response)["ok"])
-        self.assertEqual(self.server.simulation.started, ["capture"])
+        self.assertEqual(self.server.simulation.started, [("capture", False)])
 
     def test_invalid_json_does_not_start_job(self):
         request = Request(self.url + "/api/capture", data=b"{", method="POST",

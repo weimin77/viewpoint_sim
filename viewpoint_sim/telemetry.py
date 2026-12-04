@@ -54,6 +54,7 @@ class RoboFlowTelemetry:
             raise ValueError("At least one RoboFlow host is required")
         self.host, self.port, self.timeout = self.hosts[0], port, timeout
         self._socket = None
+        self._lock = threading.Lock()
         self.connections = 0
 
     def _connect(self):
@@ -94,6 +95,10 @@ class RoboFlowTelemetry:
         raise TelemetryProtocolError(f"Oversized RoboFlow response for {name}")
 
     def read(self):
+        with self._lock:
+            return self._read_locked()
+
+    def _read_locked(self):
         if self._socket is None:
             self._connect()
         try:
@@ -108,6 +113,34 @@ class RoboFlowTelemetry:
         except ValueError:
             self.close()
             raise
+
+    def command(self, text):
+        """Send one motion command on the same socket and require an ``[ok]`` reply.
+
+        The lock serialises commands with the read loop, so a polling read can
+        never consume a command reply. The caller is responsible for the safety
+        pre-checks; this adapter only reports protocol failures.
+        """
+        if not text.endswith("\n"):
+            text += "\n"
+        with self._lock:
+            if self._socket is None:
+                self._connect()
+            try:
+                self._socket.sendall(text.encode("ascii"))
+                reply = b""
+                while len(reply) <= 4096:
+                    chunk = self._socket.recv(4096 - len(reply) + 1)
+                    if not chunk:
+                        raise TelemetryProtocolError("Controller closed the link during a command")
+                    reply += chunk
+                    if reply.endswith(b"[ok]"):
+                        return reply.decode("ascii", "replace").strip()
+                    if reply.endswith(b"[error]") or reply.endswith(b"[fail]"):
+                        raise TelemetryProtocolError(reply.decode("ascii", "replace").strip())
+            except OSError as error:
+                self.close()
+                raise TelemetryProtocolError(f"Command failed: {error}") from error
 
     @staticmethod
     def _validate(values):

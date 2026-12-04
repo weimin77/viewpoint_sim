@@ -24,6 +24,7 @@ from .web_image import jpeg
 from .web_scene import set_camera_preset, update_scene
 from .telemetry import LiveTwin, RoboFlowTelemetry
 from .real_capture import RealCapture
+from .real_run import RealRunner
 
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,7 @@ class Simulation:
         self.renderer = None
         self.last_render = 0.0
         self.startup_error = None
+        self.real = None
         self.thread = threading.Thread(target=self._worker, name="simulation", daemon=True)
         self.thread.start()
         if not self.ready.wait(30):
@@ -68,7 +70,7 @@ class Simulation:
         with self.lock:
             return self.scene_image if name == "scene" else self.camera_image
 
-    def start(self, action):
+    def start(self, action, real=False):
         with self.lock:
             if not self.thread.is_alive():
                 raise ValueError("Simulation worker is not running")
@@ -76,9 +78,11 @@ class Simulation:
                 raise ValueError("A simulation job is already running")
             if action == "replay" and self.state["result"] is None:
                 raise ValueError("Capture a simulation before replaying")
+            if real and self.real is None:
+                raise ValueError("Real acquisition needs the server started with --pi-ssh and a robot host")
             self.cancel.clear()
             self.state.update(busy=True, status=f"Starting {action}", view=None)
-            self.jobs.put_nowait(action)
+            self.jobs.put_nowait((action, real))
 
     def stop(self):
         with self.lock:
@@ -187,7 +191,7 @@ class Simulation:
                 self.ready.set()
                 while not self.shutdown.is_set():
                     try:
-                        action = self.jobs.get(timeout=0.03)
+                        action, real = self.jobs.get(timeout=0.03)
                     except queue.Empty:
                         if self._camera_update():
                             self.sync(force=True)
@@ -205,6 +209,15 @@ class Simulation:
                                 self.state["status"] = (
                                     f"Capture {'complete' if summary['complete'] else 'below target'}: "
                                     f"{summary['accepted_total']} views")
+                            if real:
+                                if self.real is None:
+                                    raise ValueError("Real acquisition is not configured")
+                                with self.lock:
+                                    self.state["status"] = "Executing the plan on the real robot"
+                                self.real.run(world, folder)
+                                with self.lock:
+                                    self.state["status"] = (
+                                        f"Real acquisition complete: {self.real.state['done']} views")
                         else:
                             folder = Path(self.snapshot()["result"])
                             with self.lock:
@@ -268,7 +281,12 @@ class Handler(BaseHTTPRequestHandler):
             page = Path(__file__).with_name("web.html").read_text(encoding="utf-8")
             self.respond(200, page.replace("__TOKEN__", self.server.token).encode(), "text/html; charset=utf-8")
         elif path in ("/api/state", "/api/v1/simulation"):
-            self.json_response(200, self.server.simulation.snapshot())
+            state = self.server.simulation.snapshot()
+            runner = getattr(self.server, "real_runner", None)
+            state["real_run"] = (runner.snapshot() if runner is not None
+                                 else {"busy": False, "status": "unavailable",
+                                       "message": "Start with --pi-ssh and --robot-host"})
+            self.json_response(200, state)
         elif path == "/api/v1/telemetry":
             self.json_response(200, self.server.twin.snapshot())
         elif path == "/api/v1/live.jpg":
@@ -284,6 +302,13 @@ class Handler(BaseHTTPRequestHandler):
                                          "message": "Start the server with --pi-ssh to enable real captures"})
             else:
                 self.json_response(200, capture.status())
+        elif path == "/api/v1/real-run.jpg":
+            runner = getattr(self.server, "real_runner", None)
+            image = None if runner is None else runner.image()
+            if image is None:
+                self.json_response(404, {"error": "No real acquisition yet"})
+            else:
+                self.respond(200, image, "image/jpeg")
         elif path == "/api/v1/real-capture.jpg":
             capture = getattr(self.server, "real_capture", None)
             image = None if capture is None else capture.image()
@@ -323,6 +348,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.simulation.move_camera(data.get("action"), data.get("dx"), data.get("dy"))
             elif path == "/api/v1/live-camera":
                 self.server.twin.move_camera(data.get("action"), data.get("dx"), data.get("dy"))
+            elif path == "/api/v1/real-run":
+                self.server.simulation.start("capture", real=True)
             elif path == "/api/v1/real-capture":
                 capture = getattr(self.server, "real_capture", None)
                 if capture is None:
@@ -359,6 +386,10 @@ def serve(*, config=None, host="127.0.0.1", port=8765, speed=4.0, robot_host=Non
         server.twin = LiveTwin(server.simulation.config, source)
         if pi_ssh:
             server.real_capture = RealCapture(pi_ssh, pi_grab_script)
+        if pi_ssh and robot_host and server.twin.source is not None:
+            server.real_runner = RealRunner(server.simulation.config, server.twin.source,
+                                            pi_ssh, pi_grab_script, speed=200)
+            server.simulation.real = server.real_runner
         print(f"Simulation browser service: http://{host}:{port}", flush=True)
         if host in ("0.0.0.0", "::"):
             addresses = _local_addresses()

@@ -13,7 +13,7 @@ import numpy as np
 from viewpoint_sim.config import load_config
 from viewpoint_sim.web import Handler, Simulation
 from viewpoint_sim.web_scene import set_camera_preset, update_scene
-from viewpoint_sim.telemetry import LiveTwin, RoboFlowTelemetry
+from viewpoint_sim.telemetry import LiveTwin, RoboFlowTelemetry, retry_delay
 from viewpoint_sim.world import World
 
 
@@ -186,6 +186,62 @@ class TelemetryTests(unittest.TestCase):
         twin.last_received = monotonic() - 2
         self.assertEqual(twin.snapshot()["status"], "stale")
         self.assertIn("frozen", twin.snapshot()["message"])
+
+    def test_one_connection_is_reused_for_every_read(self):
+        connection = mock.MagicMock()
+        connection.recv.side_effect = [
+            b"state_check:1", b"check_running:0", b"get_angles:[1,2,3,4,5,6]",
+            b"get_coords:[100,200,300,180,0,90]",
+            b"state_check:1", b"check_running:0", b"get_angles:[1,2,3,4,5,7]",
+            b"get_coords:[101,200,300,180,0,90]",
+        ]
+        with mock.patch("viewpoint_sim.telemetry.socket.create_connection",
+                        return_value=connection) as connect:
+            source = RoboFlowTelemetry("robot")
+            first = source.read()
+            second = source.read()
+        connect.assert_called_once()
+        self.assertEqual(source.connections, 1)
+        self.assertEqual(len(connection.sendall.call_args_list), 8)
+        self.assertEqual(first["joints_deg"][-1], 6)
+        self.assertEqual(second["joints_deg"][-1], 7)
+
+    def test_failed_read_closes_and_reconnects(self):
+        broken = mock.MagicMock()
+        broken.recv.side_effect = OSError("link lost")
+        healthy = mock.MagicMock()
+        healthy.recv.side_effect = [b"state_check:1", b"check_running:0",
+                                    b"get_angles:[1,2,3,4,5,6]",
+                                    b"get_coords:[100,200,300,180,0,90]"]
+        with mock.patch("viewpoint_sim.telemetry.socket.create_connection",
+                        side_effect=[broken, healthy]) as connect:
+            source = RoboFlowTelemetry("robot")
+            with self.assertRaises(OSError):
+                source.read()
+            sample = source.read()
+        self.assertEqual(connect.call_count, 2)
+        broken.close.assert_called_once()
+        self.assertEqual(sample["tcp_pose"], [100, 200, 300, 180, 0, 90])
+
+    def test_disabled_feedback_keeps_the_connection_open(self):
+        connection = mock.MagicMock()
+        connection.recv.side_effect = [b"state_check:0", b"check_running:0",
+                                       b"get_angles:[0,0,0,0,0,0]",
+                                       b"get_coords:[0,0,0,0,0,0]"]
+        with mock.patch("viewpoint_sim.telemetry.socket.create_connection",
+                        return_value=connection) as connect:
+            source = RoboFlowTelemetry("robot")
+            with self.assertRaisesRegex(RuntimeError, "disabled"):
+                source.read()
+        connect.assert_called_once()
+        connection.close.assert_not_called()
+
+    def test_retry_backoff_grows_and_is_capped(self):
+        self.assertEqual(retry_delay(1.0, 0), 1.0)
+        self.assertEqual(retry_delay(1.0, 1), 2.0)
+        self.assertEqual(retry_delay(1.0, 3), 8.0)
+        self.assertEqual(retry_delay(1.0, 20, cap=30.0), 30.0)
+        self.assertEqual(retry_delay(2.0, 0), 2.0)
 
 
 if __name__ == "__main__":

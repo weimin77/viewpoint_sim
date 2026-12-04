@@ -16,37 +16,89 @@ from .world import World
 
 logger = logging.getLogger(__name__)
 
+READ_COMMANDS = ("state_check", "check_running", "get_angles", "get_coords")
+
+
+class RobotTelemetryError(RuntimeError):
+    """The controller did not return a usable read-only sample."""
+
+
+class RobotDisabledError(RobotTelemetryError):
+    """The controller answered, but its joint feedback is not trustworthy."""
+
+
+class TelemetryProtocolError(RobotTelemetryError):
+    """The controller closed the link or answered out of sequence."""
+
+
+def retry_delay(interval, failures, cap=30.0):
+    """Exponential backoff for a failed read, capped and never below ``interval``."""
+    return min(cap, interval * 2 ** min(max(0, failures), 16))
+
 
 class RoboFlowTelemetry:
-    """Minimal read-only RoboFlow adapter. No motion commands are exposed."""
+    """Read-only RoboFlow adapter over one persistent TCP connection.
+
+    Opening a fresh connection for every sample made the controller crash with a
+    SIGSEGV in ``robot::SocketParser::OnRecvData`` after a few minutes of polling.
+    The vendor ``pymycobot`` client keeps a single socket for the whole session,
+    so this adapter connects once, reuses the socket for every sample and
+    reconnects only after a failure.
+    """
 
     def __init__(self, host, port=5001, timeout=2.0):
         self.host, self.port, self.timeout = host, port, timeout
+        self._socket = None
+        self.connections = 0
+
+    def _connect(self):
+        self._socket = socket.create_connection((self.host, self.port), timeout=self.timeout)
+        self._socket.settimeout(self.timeout)
+        self.connections += 1
+
+    def close(self):
+        if self._socket is not None:
+            try:
+                self._socket.close()
+            finally:
+                self._socket = None
+
+    def _exchange(self, name):
+        self._socket.sendall((name + "()\n").encode("ascii"))
+        prefix = (name + ":").encode("ascii")
+        reply = b""
+        while len(reply) <= 4096:
+            chunk = self._socket.recv(4096 - len(reply) + 1)
+            if not chunk:
+                raise TelemetryProtocolError(f"Incomplete RoboFlow response for {name}")
+            reply += chunk
+            if not (prefix.startswith(reply) or reply.startswith(prefix)):
+                raise TelemetryProtocolError(f"Unexpected RoboFlow response for {name}")
+            payload = reply[len(prefix):].strip()
+            if reply.startswith(prefix) and (payload.endswith(b"]") if name in ("get_angles", "get_coords")
+                                             else payload in (b"0", b"1")):
+                return json.loads(payload)
+        raise TelemetryProtocolError(f"Oversized RoboFlow response for {name}")
 
     def read(self):
-        with socket.create_connection((self.host, self.port), timeout=self.timeout) as connection:
-            connection.settimeout(self.timeout)
-            values = {}
-            for name in ("state_check", "check_running", "get_angles", "get_coords"):
-                connection.sendall((name + "()\n").encode("ascii"))
-                prefix = (name + ":").encode("ascii")
-                reply = b""
-                while len(reply) <= 4096:
-                    chunk = connection.recv(4096 - len(reply) + 1)
-                    if not chunk:
-                        raise RuntimeError(f"Incomplete RoboFlow response for {name}")
-                    reply += chunk
-                    if not (prefix.startswith(reply) or reply.startswith(prefix)):
-                        raise RuntimeError(f"Unexpected RoboFlow response for {name}")
-                    payload = reply[len(prefix):].strip()
-                    if reply.startswith(prefix) and (payload.endswith(b"]") if name in ("get_angles", "get_coords")
-                                                      else payload in (b"0", b"1")):
-                        break
-                else:
-                    raise RuntimeError(f"Oversized RoboFlow response for {name}")
-                values[name] = json.loads(payload)
-        enabled, moving, angles, coords = (values[name] for name in
-                                           ("state_check", "check_running", "get_angles", "get_coords"))
+        if self._socket is None:
+            self._connect()
+        try:
+            values = {name: self._exchange(name) for name in READ_COMMANDS}
+        except (OSError, TelemetryProtocolError, json.JSONDecodeError):
+            self.close()
+            raise
+        try:
+            return self._validate(values)
+        except RobotDisabledError:
+            raise
+        except ValueError:
+            self.close()
+            raise
+
+    @staticmethod
+    def _validate(values):
+        enabled, moving, angles, coords = (values[name] for name in READ_COMMANDS)
         if type(enabled) is not int or enabled not in (0, 1):
             raise ValueError("Invalid RoboFlow enabled state")
         if type(moving) is not int or moving not in (0, 1):
@@ -62,16 +114,17 @@ class RoboFlowTelemetry:
         ):
             raise ValueError("Invalid RoboFlow TCP feedback")
         if not enabled:
-            raise RuntimeError("Robot is disabled; joint feedback is not reliable")
+            raise RobotDisabledError("Robot is disabled; joint feedback is not reliable")
         return {"joints_deg": angles, "tcp_pose": coords, "enabled": True, "moving": bool(moving)}
 
 
 class LiveTwin:
     """Poll a telemetry adapter; render raw joint feedback without robot control."""
 
-    def __init__(self, config, source=None, interval=0.5, stale_after=3.0):
+    def __init__(self, config, source=None, interval=1.0, stale_after=3.0, max_backoff=30.0):
         self.config, self.source = config, source
         self.interval, self.stale_after = interval, stale_after
+        self.max_backoff = max_backoff
         self.lock = threading.Lock()
         self.stop_event = threading.Event()
         self.camera_event = threading.Event()
@@ -125,6 +178,8 @@ class LiveTwin:
             self.thread.join(timeout=8)
             if self.thread.is_alive():
                 logger.warning("Live telemetry worker did not stop in time")
+        if self.source is not None and hasattr(self.source, "close"):
+            self.source.close()
 
     def _worker(self):
         import mujoco
@@ -138,6 +193,7 @@ class LiveTwin:
                 option.geomgroup[4] = 1
                 with mujoco.Renderer(world.model, width=700, height=700) as renderer:
                     next_read = 0.0
+                    failures = 0
                     has_sample = False
                     while not self.stop_event.is_set():
                         sample = None
@@ -146,12 +202,18 @@ class LiveTwin:
                                 sample = self.source.read()
                                 world.set_q(np.radians(sample["joints_deg"]))
                                 has_sample = True
+                                failures = 0
+                                delay = self.interval
                             except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as error:
-                                logger.warning("Robot telemetry unavailable: %s", error)
+                                failures += 1
+                                delay = retry_delay(self.interval, failures, self.max_backoff)
+                                logger.warning("Robot telemetry unavailable (%d): %s; retry in %.1fs",
+                                               failures, error, delay)
                                 with self.lock:
-                                    self.state.update(status="offline", message=str(error),
+                                    self.state.update(status="offline",
+                                                      message=f"{error} · retry in {delay:.0f}s",
                                                       enabled=None, moving=None)
-                            next_read = monotonic() + self.interval
+                            next_read = monotonic() + delay
                         self.camera_event.clear()
                         with self.lock:
                             movement, self.pending_camera = self.pending_camera, None

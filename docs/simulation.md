@@ -29,7 +29,7 @@
 
 双视图使用正方形渲染画面并铺满面板；面板比例不同时边缘会被裁切，可滚轮缩小或旋转视角查看。中间采集预览按原图比例占满栏宽，窄屏或矮屏改为纵向滚动布局。
 
-浏览器中的腕部组件按图纸和照片重建：终端法兰环（约 6 mm，URDF 未建模）→ **官方转接件**（约 9.7 mm，无图纸，按照片近似）→ 70×64×3 mm 转接板（含四颗 M3 螺钉头）→ 42×42×23 mm D405 机身 → 镜头，全部为展示用几何（geomgroup 4、无碰撞）；碰撞代理只保留相机机身方块。相机光心仍由实测 `camera.T_FC` 决定，与这些示意尺寸无关。关节映射写在 `robot.joint_mapping`（`q_urdf = signs * q_controller + offsets_deg`），已验收。`robot.tool` 和 `robot.base` 仍是声明值。控制器的姿态输出与 URDF 法兰姿态在宽工作空间内不一致，这条通道只记录、不参与几何。 [标定绑定源码](../viewpoint_sim/calibration.py)、[帧命令](#cli-py--子命令分发)
+浏览器中的腕部组件按图纸和照片重建：终端法兰圆环（⌀70×6 mm，URDF 未建模）→ **官方转接件**（74×70×6 mm 圆角板，无图纸，按照片近似）→ 打印转接板（72×66×3 mm 圆角板 R14 + 四颗 M3 螺钉头）→ D405 机身（42×42×23 mm 圆角板 R3）→ 深色前面板与镜头。圆角板由 `scripts/make_camera_meshes.py` 生成成 OBJ 网格（米制坐标），全部为展示用几何（geomgroup 4、无碰撞）；碰撞代理只保留相机机身方块。相机光心仍由实测 `camera.T_FC` 决定，与这些示意尺寸无关。关节映射写在 `robot.joint_mapping`（`q_urdf = signs * q_controller + offsets_deg`），已验收。`robot.tool` 和 `robot.base` 仍是声明值。控制器的姿态输出与 URDF 法兰姿态在宽工作空间内不一致，这条通道只记录、不参与几何。 [标定绑定源码](../viewpoint_sim/calibration.py)、[帧命令](#cli-py--子命令分发)
 
 ### `config.py` — 场景加载、默认项与校验
 

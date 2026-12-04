@@ -48,7 +48,7 @@ class GeometryAndConfigTests(unittest.TestCase):
             self.assertEqual(cfg["sampling"]["target_per_height"], 2)
             self.assertEqual(cfg["sampling"]["max_attempts_per_height"], 180)
             self.assertEqual(cfg["postprocess"]["crop_mode"], "tray_roi")
-            self.assertEqual(load_config()["camera"]["rgb"]["fx"], 337.2)
+            self.assertEqual(load_config()["camera"]["rgb"]["fx"], 327.52133178710938)
             self.assertNotIn("extends", cfg)
             self.assertNotIn("aligned_to_rgb", cfg["camera"])
             path.write_text(json.dumps(cfg))
@@ -220,12 +220,16 @@ class MuJoCoWorldTests(unittest.TestCase):
         w = self.world
         q_start = w.q
         q_start[0] += .03
-        height = self.cfg["roi"]["tray_z_B_m"] + self.cfg["sampling"]["heights_above_tray_m"][0]
-        target = look_at_pose(self.cfg, [.372, .099, height])
+        # The calibrated 640x360 mount and field of view make several synthetic
+        # layer-0 poses either clip the Food ROI or leave under 10 mm to link4;
+        # this layer-1 pose is a reachable, clearance-safe reference.
+        layer = 1
+        height = self.cfg["roi"]["tray_z_B_m"] + self.cfg["sampling"]["heights_above_tray_m"][layer]
+        target = look_at_pose(self.cfg, [.36, .03, height])
         time_before = w.data.time
 
         result, reason, details = plan_view(
-            w, q_start, target, 0, np.random.default_rng(0), np.random.default_rng(1)
+            w, q_start, target, layer, np.random.default_rng(0), np.random.default_rng(1)
         )
 
         self.assertIsNone(reason, details)

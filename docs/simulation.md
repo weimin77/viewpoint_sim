@@ -19,6 +19,7 @@
 | `run` | 建立工位，运行分层采集。支持 `--config`、`--output` 和 `--gui` 或 `--headless`。 |
 | `replay` | 读取已有结果，支持离屏校验、位置伺服回放选项、播放速度和 GIF 导出。 |
 | `check` | 构建模型并报告初始关节位姿是否碰撞，同时列出关节名和裁剪、扰动设置。 |
+| `frames` | 打印手眼标定链（H、F、T_FC）、刚体校验、模型光心位置；可传关节角或控制器 TCP 做诊断。不连接实机。 |
 | `export-model` | 生成相对于目标目录引用网格的 MJCF。 |
 | `view` | 打开 MuJoCo 查看器并持续执行仿真步，供交互浏览。 |
 
@@ -28,19 +29,27 @@
 
 双视图使用正方形渲染画面并铺满面板；面板比例不同时边缘会被裁切，可滚轮缩小或旋转视角查看。中间采集预览按原图比例占满栏宽，窄屏或矮屏改为纵向滚动布局。
 
-浏览器的法兰安装板和 D405 外观仅按照片示意，尺寸和位置未经实测；它们不改变相机光心、手眼外参或碰撞模型。当前仿真仍使用示例相机安装参数；848×480 手眼矩阵相对于控制器 TCP，TCP 与模型法兰的变换尚未验证，不能直接作为实机安全依据。
+浏览器中的 D405 外观和转接板由 `camera.hand_eye` 推出的安装矩阵摆放，属于展示用几何（geomgroup 4、无碰撞）；碰撞外壳按同一安装矩阵生成，实机支架尺寸仍未经测量。相机光心、内参与 `T_FC` 现在来自归档的 640×360 标定，不再是示例安装参数。`robot.tool`（法兰到控制器 TCP）和 `robot.base`（模型底到控制器底）仍是未验证的声明值，关节映射也未验收，因此不能直接作为实机安全依据。 [标定绑定源码](../viewpoint_sim/calibration.py)、[帧命令](#cli-py--子命令分发)
 
 ### `config.py` — 场景加载、默认项与校验
 
 `load_config()` 默认读取 `configs/default.json`，也接受显式路径。自定义配置可用 `"extends": "default"` 继承默认场景，合并时对象递归覆盖，数组整体替换。加载会补齐机器人、运动、画质和共享采样默认值，还会展开对齐内参和盘面高度。验证覆盖相机尺寸、对齐条件、Food ROI、每层阈值、采样范围、裁剪模式和食材模型是否位于 ROI 内。
 
-仿真配置用米和弧度作为基本单位，角度阈值按后缀可用度。当前仿真要求理想对齐的 RGB 与深度、相同内参和单位 `T_CD`。`camera.mount` 使用 `translation_F_m` 和 `rpy_FC_rad` 生成安装矩阵。`jitter_and_crop.json` 是小型覆盖配置，改为单个 330 mm 层、两张目标、8 mm 最大 Z 扰动以及 Tray ROI 裁剪。 [加载源码](../viewpoint_sim/config.py)、[默认配置](../configs/default.json)、[裁剪示例](../configs/jitter_and_crop.json)、[打包标记](../configs/__init__.py)
+仿真配置用米和弧度作为基本单位，角度阈值按后缀可用度。当前仿真要求理想对齐的 RGB 与深度、相同内参和单位 `T_CD`。相机安装有三种写法，优先级从高到低：
+
+| 写法 | 含义 |
+| --- | --- |
+| `camera.hand_eye` + `robot.tool` | 归档手眼结果 `T_TCP<-camera`（毫米）与法兰到控制器 TCP 的 `F`；模型用 `T_FC = F @ H`。`rigid_policy` 取 `report`、`project` 或 `reject`。 |
+| `camera.T_FC` | 直接给出米制法兰到相机矩阵，要求严格刚体。 |
+| `camera.mount` | 旧的 `translation_F_m` 和 `rpy_FC_rad` 写法，保留给旧结果目录回放。 |
+
+加载时会把解析结果写回 `camera.mount_matrix_m`、`camera.mount_source` 和 `camera.hand_eye_report`，并随 `config.json` 与采集记录一起保存，便于追溯当次图像用的是哪个安装矩阵。`rigid_policy: "project"` 会把非精确正交的旋转投影到最近的正交矩阵并记录修正量，归档文件本身不被修改。`robot.base` 只做声明和报告，在关节映射验收前不参与几何。`jitter_and_crop.json` 是小型覆盖配置，改为单个 330 mm 层、两张目标、8 mm 最大 Z 扰动以及 Tray ROI 裁剪。 [加载源码](../viewpoint_sim/config.py)、[默认配置](../configs/default.json)、[裁剪示例](../configs/jitter_and_crop.json)、[打包标记](../configs/__init__.py)
 
 ## 建模、运动学与执行
 
 ### `model_builder.py` — 从 URDF 和工位配置生成 MJCF
 
-`build_model_xml()` 读 URDF 的关节原点、轴和限位，挂载各连杆网格和位置执行器。场景按 JSON 生成台面、顶部开放的烤箱与网架、烤盘、挡边、食材、自定义障碍物和相机支架。机器人显示网格和用于碰撞的几何分别命名。SRDF 禁用碰撞对和安装组件的固定相邻对写入 MJCF 的 `contact/exclude`。位置执行器和部分动力学参数使用示例值。 [源码](../viewpoint_sim/model_builder.py)
+`build_model_xml()` 读 URDF 的关节原点、轴和限位，挂载各连杆网格和位置执行器。场景按 JSON 生成台面、顶部开放的烤箱与网架、烤盘、挡边、食材、自定义障碍物和相机支架。机器人显示网格和用于碰撞的几何分别命名。相机外壳与展示用 D405 几何按标定安装矩阵摆放；标定光心离法兰比外壳厚度更近时，碰撞外壳会被夹在法兰平面上，避免侵入手腕凸包。相机与 link5/link6 的自碰对随显示组件一起排除，因为这两个凸包包含 60 mm 法兰盘；相机与环境的碰撞检查保持开启。SRDF 禁用碰撞对和安装组件的固定相邻对写入 MJCF 的 `contact/exclude`。位置执行器和部分动力学参数使用示例值。 [源码](../viewpoint_sim/model_builder.py)
 
 ### `world.py` — MuJoCo 模型实例与渲染
 

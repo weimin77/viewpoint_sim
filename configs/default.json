@@ -1,23 +1,52 @@
 {
-  "description": "MuJoCo + official myCobot Pro 630, open-top oven and internal rack; example calibration",
+  "description": "MuJoCo + official myCobot Pro 630, open-top oven and internal rack; archived 640x360 hand-eye calibration bound to the flange",
   "robot": {
     "base_position_B_m": [-0.14, 0, 0],
-    "home_q_rad": [0, 0.4, -1.2, 0.4, -1.54, 0]
+    "home_q_rad": [0, 0.4, -1.2, 0.4, -1.54, 0],
+    "tool": {
+      "description": "Flange (link6) to controller TCP. Identity until measured, which means the controller TCP is treated as the flange; verified stays false until the L1 checks pass.",
+      "T_flange_tcp_mm": [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1]
+      ],
+      "verified": false
+    },
+    "base": {
+      "description": "Model base to controller base relation. Declared for the mapping work only; it is reported but not applied until the joint mapping and tool offset are verified.",
+      "T_model_base_controller_base_mm": [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1]
+      ],
+      "verified": false
+    }
   },
   "camera": {
-    "description": "D405-like ideal aligned undistorted pinhole; intrinsics estimated from nominal FOV, replace by SDK intrinsics",
+    "description": "D405 aligned rectified pinhole at the archived 640x360 profile (SDK intrinsics). Distortion is not modelled; the stream is treated as rectified and depth is aligned to RGB.",
     "rgb": {
       "width": 640,
       "height": 360,
-      "fx": 337.2,
-      "fy": 324.7,
-      "cx": 319.5,
-      "cy": 179.5
+      "fx": 327.52133178710938,
+      "fy": 327.20755004882812,
+      "cx": 321.96060180664062,
+      "cy": 183.80570983886719
     },
     "depth_range_m": [0.07, 0.5],
-    "mount": {
-      "translation_F_m": [0.075, 0, 0],
-      "rpy_FC_rad": [0, 1.5707963267948966, 0]
+    "hand_eye": {
+      "description": "Archived eye-in-hand result H = T_TCP<-camera in mm (elephantaDEV/calib/640x360). The model uses T_FC = robot.tool.T_flange_tcp_mm @ H; rigid_policy=project projects H onto the nearest rotation (about 1e-6) and records the correction, while the archived file stays unchanged.",
+      "resolution": "640x360",
+      "source": "elephantaDEV/calib/640x360/handeye.txt",
+      "T_tcp_camera_mm": [
+        [0.412746, -0.910845, -0.001711, -1.894342],
+        [0.910637, 0.412610, 0.022216, -10.513329],
+        [-0.019530, -0.010727, 0.999752, 22.636575],
+        [0, 0, 0, 1]
+      ],
+      "rigid_policy": "project",
+      "verified": false
     },
     "housing_size_m": [0.042, 0.042, 0.023],
     "bracket_size_m": [0.052, 0.014, 0.014],

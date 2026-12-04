@@ -77,6 +77,19 @@ MUJOCO_GL=egl .venv/bin/python -m viewpoint_sim replay \
 .venv/bin/python -m viewpoint_sim export-model --output models/default_scene.xml
 ```
 
+### 相机标定绑定
+
+[默认配置](configs/default.json) 把归档的 **640×360** 手眼结果绑定到模型：`camera.hand_eye` 保存 `H = T_TCP<-camera`（毫米），`robot.tool` 保存法兰到控制器 TCP 的 `F`（暂为单位阵），模型用 `T_FC = F @ H` 摆放光心，内参取归档的 640×360 值。`rigid_policy: "project"` 把 H 投影到最近的正交旋转并记录约 `8.3e-7` 的修正量，归档文件本身不改动。
+
+查看当前标定链，不连接实机：
+
+```powershell
+.\.venv\Scripts\python.exe -m viewpoint_sim frames
+.\.venv\Scripts\python.exe -m viewpoint_sim frames --joints -3.09 -82.93 83.66 -90.89 -92.70 -2.75 --controller-tcp 398.26 64.16 415.86 179.98 2.70 89.66
+```
+
+`frames` 打印 H、F、`T_FC`、各自的刚体校验和模型光心位置；同时给出控制器 TCP 时，还会按 H 反算相机在控制器底系的位置，并给出与模型位置的差值。这个差值只是诊断量：`robot.tool`、`robot.base` 和关节映射都还没有验收。实机规划配置 [config.json](real_viewpoint_planning/viewpoint_planning/config.json) 已同步为同一档 640×360 参数。
+
 ## 2. 实机工作站
 
 在同一环境里安装实机相关的三个本地包，从仓库根目录启动：
@@ -168,7 +181,7 @@ first_layer_poses = [point.pose for point in points if point.height_index == 0]
 | 路径 | 职责 |
 |---|---|
 | [`real_viewpoint_planning/viewpoint_planning/`](real_viewpoint_planning/viewpoint_planning/) | 两条采集流程共用的候选采样、Look-at、ROI 和视场筛选、光轴去重。对接接口见 [规划包说明](real_viewpoint_planning/README.md)。 |
-| [`viewpoint_sim/`](viewpoint_sim/) | MuJoCo 建模、运动学、碰撞、采图和回放。`cli.py` 是命令入口，`replay.py` 执行回放，`desktop.py` 是仿真桌面，`widgets.py` 是两套界面共用的控件。 |
+| [`viewpoint_sim/`](viewpoint_sim/) | MuJoCo 建模、运动学、碰撞、采图和回放。`cli.py` 是命令入口，`calibration.py` 负责手眼与法兰/TCP 帧的绑定和校验，`replay.py` 执行回放，`desktop.py` 是仿真桌面，`widgets.py` 是两套界面共用的控件。 |
 | [`real_robot_control/pro630_control/`](real_robot_control/pro630_control/) | RoboFlow 控制、RealSense 取帧、点云读写和工位坐标转换。 |
 | [`real_robot_control/pro630_control/workstation/`](real_robot_control/pro630_control/workstation/) | 实机桌面流程、布局、设置、点云交互和采集执行。 |
 | [`assets/`](assets/)、[`scripts/`](scripts/) | 模型与资源，安装、硬件探测和结果验证脚本。 |

@@ -119,22 +119,39 @@ def build_model_xml(cfg, meshdir=None):
         E.SubElement(base,'geom',name='col_'+name,type='mesh',mesh=name+'_mesh',pos=numbers(pos),quat=quat(R),
                      rgba='.8 .2 .2 .15',group='3',mass='0')
     mount=mount_transform(cfg);cam=cfg['camera']
+    mount_rotation, mount_position = mount[:3,:3], mount[:3,3]
     half=np.array(cam['housing_size_m'])/2
-    housing=E.SubElement(base,'body',name='camera_housing',pos=numbers(mount[:3,3]-mount[:3,:3]@[0,0,half[2]]),quat=quat(mount[:3,:3]))
+    # The calibrated optical centre can sit closer to the flange than the housing
+    # is deep. Clamping the collision proxy to the flange plane keeps it out of
+    # the wrist convex hull while still containing the optical centre.
+    camera_axis = mount_rotation[:,2]
+    axial = float(camera_axis @ mount_position)
+    lateral = mount_position - camera_axis*axial
+    center_axial = half[2] if axial - 2*half[2] < 0 else axial - half[2]
+    housing_center = lateral + camera_axis*center_axial
+    housing=E.SubElement(base,'body',name='camera_housing',pos=numbers(housing_center),quat=quat(mount_rotation))
     E.SubElement(housing,'geom',name='col_camera_housing',type='box',size=numbers(half),rgba='.08 .14 .20 1',group='1')
     bracket=E.SubElement(base,'body',name='camera_bracket',pos=numbers(cam['bracket_center_F_m']))
     E.SubElement(bracket,'geom',name='col_camera_bracket',type='box',size=numbers(np.array(cam['bracket_size_m'])/2),rgba='.10 .65 .68 1',group='1')
-    # Browser-only illustrative hardware; collision and optical geometry remain unchanged.
-    E.SubElement(base,'geom',name='vis_mount_plate',type='box',pos='.003 0 0',
-                 size='.003 .03 .03',rgba='.12 .14 .16 1',group='4',contype='0',conaffinity='0',mass='0')
-    E.SubElement(base,'geom',name='vis_d405_housing',type='box',pos='.0175 0 0',
-                 size='.0115 .021 .021',rgba='.72 .74 .74 1',group='4',contype='0',conaffinity='0',mass='0')
-    E.SubElement(base,'geom',name='vis_d405_face',type='box',pos='.0295 0 0',
-                 size='.0005 .020 .020',rgba='.08 .09 .10 1',group='4',contype='0',conaffinity='0',mass='0')
-    E.SubElement(base,'site',name='camera_optical',pos=numbers(mount[:3,3]),quat=quat(mount[:3,:3]),size='.003',rgba='0 0 0 0')
+    # Browser-only illustrative D405 assembly, anchored on the calibrated mount so
+    # it follows the real optical centre. It carries no collision and does not
+    # change the camera centre, intrinsics or the collision housing.
+    def camera_axis_point(offset):
+        return numbers(mount_position + mount_rotation @ np.asarray(offset, dtype=float))
+
+    visual_half = half + .0003
+    E.SubElement(base,'geom',name='vis_d405_housing',type='box',pos=numbers(housing_center),
+                 quat=quat(mount_rotation),size=numbers(visual_half),rgba='.72 .74 .74 1',group='4',contype='0',conaffinity='0',mass='0')
+    E.SubElement(base,'geom',name='vis_d405_face',type='box',pos=camera_axis_point([0,0,.001]),
+                 quat=quat(mount_rotation),size='.020 .020 .001',rgba='.08 .09 .10 1',group='4',contype='0',conaffinity='0',mass='0')
+    E.SubElement(base,'geom',name='vis_mount_plate',type='box',pos='0 0 .0015',
+                 size='.030 .030 .0015',rgba='.12 .14 .16 1',group='4',contype='0',conaffinity='0',mass='0')
+    E.SubElement(base,'site',name='camera_optical',pos=numbers(mount_position),quat=quat(mount_rotation),size='.003',rgba='0 0 0 0')
     optical_to_gl=np.diag([1,-1,-1])
-    camera_attrs=dict(sensorsize='640 360',resolution='640 360',focal='337.2 324.7',principal='0 0',ipd='0')
-    E.SubElement(base,'camera',name='wrist_camera',pos=numbers(mount[:3,3]),quat=quat(mount[:3,:3]@optical_to_gl),**camera_attrs)
+    rgb=cam['rgb']
+    camera_attrs=dict(sensorsize=f"{rgb['width']} {rgb['height']}",resolution=f"{rgb['width']} {rgb['height']}",
+                      focal=f"{rgb['fx']:.9g} {rgb['fy']:.9g}",principal='0 0',ipd='0')
+    E.SubElement(base,'camera',name='wrist_camera',pos=numbers(mount_position),quat=quat(mount_rotation@optical_to_gl),**camera_attrs)
     pose=E.SubElement(world,'body',name='render_pose',mocap='true',pos='0 0 1')
     E.SubElement(pose,'camera',name='render_camera',**camera_attrs)
     contact=E.SubElement(root,'contact')
@@ -143,7 +160,13 @@ def build_model_xml(cfg, meshdir=None):
     for e in srdf.findall('disable_collisions'):
         a,b=e.get('link1'),e.get('link2')
         if a in links and b in links:allowed.add(tuple(sorted((a,b))))
-    allowed.update(tuple(sorted(pair)) for pair in [('link6','camera_housing'),('link6','camera_bracket'),('camera_housing','camera_bracket')])
+    # The camera is bolted to link6. link5 and link6 convex hulls include the
+    # 60 mm flange plate, so any accessory sitting on the flange overlaps them by
+    # construction. Those pairs are excluded from self-collision; camera versus
+    # environment checks stay active.
+    allowed.update(tuple(sorted(pair)) for pair in [
+        ('link6','camera_housing'),('link5','camera_housing'),('link6','camera_bracket'),
+        ('link5','camera_bracket'),('camera_housing','camera_bracket')])
     for a,b in sorted(allowed):E.SubElement(contact,'exclude',body1=a,body2=b)
     actuator=E.SubElement(root,'actuator')
     for j in urdf.findall('joint'):

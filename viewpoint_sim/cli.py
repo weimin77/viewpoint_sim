@@ -35,6 +35,13 @@ def main(argv=None):
     rep.add_argument('--no-controls',action='store_true',help='Do not open the speed/reset control window')
     check=sub.add_parser('check',help='Validate model, calibration settings, and initial collision')
     check.add_argument('--config')
+    frames=sub.add_parser('frames',help='Report the calibrated camera/flange/TCP frames without touching the robot')
+    frames.add_argument('--config')
+    frames.add_argument('--joints',nargs=6,type=float,metavar=('J1','J2','J3','J4','J5','J6'),
+                        help='Joint angles in degrees; defaults to robot.home_q_rad')
+    frames.add_argument('--controller-tcp',nargs=6,type=float,metavar=('X','Y','Z','RX','RY','RZ'),
+                        help='Read-only controller TCP pose in mm/deg, for a diagnostic camera position')
+    frames.add_argument('--json',action='store_true',help='Print the report as JSON')
     export=sub.add_parser('export-model',help='Export standalone MJCF for the MuJoCo viewer')
     export.add_argument('--config');export.add_argument('--output',default='models/default_scene.xml')
     view=sub.add_parser('view',help='Open interactive MuJoCo model with actuator controls')
@@ -48,6 +55,11 @@ def main(argv=None):
             from .web import serve
             return serve(config=a.config, host=a.host, port=a.port, speed=a.speed, robot_host=a.robot_host)
         if a.command=='replay':replay(a.result,not a.headless,a.gif,a.physics,a.speed,not a.no_controls);return 0
+        if a.command=='frames':
+            from .calibration import format_frame_report, frame_report
+            report=frame_report(a.config,joints_deg=a.joints,controller_tcp=a.controller_tcp)
+            print(json.dumps(report,indent=2,ensure_ascii=False) if a.json else format_frame_report(report))
+            return 0
         from .world import World
         cfg=load_config(getattr(a,'config',None))
         with World(cfg,gui=getattr(a,'gui',False) or a.command=='view',

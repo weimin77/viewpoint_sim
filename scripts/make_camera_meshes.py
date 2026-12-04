@@ -61,7 +61,7 @@ def write_prism(path, width, height, thickness, radius, name):
 
 def main():
     write_prism(OUT / "camera_plate.obj", 72.0, 66.0, 3.0, 14.0, "printed adapter plate")
-    write_prism(OUT / "official_adapter.obj", 74.0, 70.0, 6.0, 12.0, "official wrist adapter")
+    write_prism(OUT / "official_adapter.obj", 74.0, 70.0, 9.0, 12.0, "official wrist adapter")
     write_prism(OUT / "camera_body.obj", 42.0, 42.0, 23.0, 3.0, "D405 body")
 
 

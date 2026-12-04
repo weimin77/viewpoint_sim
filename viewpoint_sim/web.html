@@ -35,7 +35,7 @@
     <div class="top-right"><span class="badge"><span class="dot"></span>MUJOCO SIMULATION</span><span class="badge">MYCOBOT PRO 630</span></div>
   </header>
   <div class="hero"><div><div class="eyebrow">Simulation &amp; telemetry</div><h2>双空间 · 运动可视化</h2><p>左侧仿真预演，右侧独立显示实机只读反馈。两个视图均可旋转、平移和缩放。</p></div>
-    <div class="actions"><button class="primary" id="capture">运行仿真采集</button><button id="replay" disabled>回放轨迹</button><button id="stop" disabled>停止仿真</button></div>
+    <div class="actions"><button class="primary" id="capture">运行仿真采集</button><button id="replay" disabled>回放轨迹</button><button id="stop" disabled>停止仿真</button><button id="realcap">实机采图</button></div>
   </div>
   <main>
     <div class="views">
@@ -48,6 +48,7 @@
         <section class="metric"><h4>仿真预演</h4><div class="small">法兰 · 工位 B / mm</div><div id="flange" class="numbers">—</div><div class="small">仿真关节 / deg</div><div id="joints" class="numbers">—</div></section>
         <section class="metric"><h4>实机遥测</h4><div class="small">实机关节 / deg</div><div id="live-joints" class="numbers">—</div><div class="small">控制器 TCP · 基座系 XYZ / mm</div><div id="live-tcp-xyz" class="numbers">—</div><div class="small">TCP RX RY RZ / deg</div><div id="live-tcp-rpy" class="numbers">—</div><div class="small" id="live-detail">未配置实机遥测。</div><div class="small warn">关节与 TCP 依次读取，非同步；关节映射状态见右侧标记。不用于实机安全判断。</div></section>
         <section class="capture-preview"><h3>CAPTURE PREVIEW / 仿真采集</h3><img id="camera" class="thumb" alt="仿真相机采集" hidden><div id="camera-label" class="small">运行仿真采集后显示图像。</div><div class="small result-path" id="result-line">结果：<span id="result">—</span></div></section>
+        <section class="capture-preview"><h3>REAL CAPTURE / 实机图像</h3><img id="realcap-img" class="thumb" alt="实机相机采集" hidden><div id="realcap-label" class="small">点“实机采图”按需抓取一帧（需要 --pi-ssh）。</div></section>
       </aside>
       <section class="card view-card"><div class="card-head"><div><div class="title">实机动态跟随</div><div class="subtitle">LIVE TELEMETRY / READ-ONLY</div></div><span class="tag warning" id="live-badge">OFFLINE</span></div>
         <div class="screen"><img id="live" draggable="false" alt="实机反馈仿真空间"><div class="empty" id="live-empty"><div>等待实机关节反馈<br><small>仅在启用只读遥测后显示</small></div></div><span class="overlay" id="live-overlay">JOINT MAPPING</span></div>
@@ -67,6 +68,21 @@ async function post(path,body={},update=true){
  catch(error){requestError=error.message;$("status").textContent=requestError;$("status").className="error";return false;}
 }
 $("capture").onclick=()=>post("/api/capture");$("replay").onclick=()=>post("/api/replay");$("stop").onclick=()=>post("/api/stop");
+$("realcap").onclick=async()=>{
+ const started=await post("/api/v1/real-capture",{},false);
+ if(!started)return;
+ $("realcap").disabled=true;$("realcap-label").textContent="采集中…";
+ const again=()=>setTimeout(check,800);
+ const check=async()=>{
+  let status;try{status=await (await fetch("/api/v1/real-capture",{cache:"no-store"})).json();}catch(error){again();return;}
+  if(!status.configured){$("realcap").disabled=false;$("realcap-label").textContent=status.message||"需要 --pi-ssh";return;}
+  if(status.busy){again();return;}
+  $("realcap").disabled=false;
+  if(status.ok){$("realcap-img").hidden=false;$("realcap-img").src="/api/v1/real-capture.jpg?t="+Date.now();$("realcap-label").textContent="实机图像 · "+(status.captured_utc||"");}
+  else{$("realcap-label").textContent=status.message||"采集失败";}
+ };
+ again();
+};
 async function refresh(){
  try{
   const [a,b]=await Promise.all([fetch("/api/state",{cache:"no-store"}),fetch("/api/v1/telemetry",{cache:"no-store"})]);

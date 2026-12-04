@@ -23,6 +23,7 @@ from .world import World
 from .web_image import jpeg
 from .web_scene import set_camera_preset, update_scene
 from .telemetry import LiveTwin, RoboFlowTelemetry
+from .real_capture import RealCapture
 
 
 logger = logging.getLogger(__name__)
@@ -276,6 +277,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.json_response(404, {"error": "No live feedback image"})
             else:
                 self.respond(200, image, "image/jpeg")
+        elif path == "/api/v1/real-capture":
+            capture = getattr(self.server, "real_capture", None)
+            if capture is None:
+                self.json_response(200, {"configured": False, "busy": False,
+                                         "message": "Start the server with --pi-ssh to enable real captures"})
+            else:
+                self.json_response(200, capture.status())
+        elif path == "/api/v1/real-capture.jpg":
+            capture = getattr(self.server, "real_capture", None)
+            image = None if capture is None else capture.image()
+            if image is None:
+                self.json_response(404, {"error": "No real capture yet"})
+            else:
+                self.respond(200, image, "image/jpeg")
         elif path in ("/api/scene.jpg", "/api/camera.jpg"):
             name = "scene" if path.endswith("scene.jpg") else "camera"
             image = self.server.simulation.image(name)
@@ -308,6 +323,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.simulation.move_camera(data.get("action"), data.get("dx"), data.get("dy"))
             elif path == "/api/v1/live-camera":
                 self.server.twin.move_camera(data.get("action"), data.get("dx"), data.get("dy"))
+            elif path == "/api/v1/real-capture":
+                capture = getattr(self.server, "real_capture", None)
+                if capture is None:
+                    raise ValueError("Real captures need the server started with --pi-ssh")
+                capture.start()
             else:
                 self.json_response(404, {"error": "Not found"})
                 return
@@ -325,7 +345,8 @@ def _local_addresses():
     return sorted({info[4][0] for info in infos if not info[4][0].startswith("127.")})
 
 
-def serve(*, config=None, host="127.0.0.1", port=8765, speed=4.0, robot_host=None):
+def serve(*, config=None, host="127.0.0.1", port=8765, speed=4.0, robot_host=None,
+          pi_ssh=None, pi_grab_script="/home/pi/realsense_ws/src/pi_grab_color.py"):
     if not 1 <= port <= 65535:
         raise ValueError("Port must be between 1 and 65535")
     if not math.isfinite(speed) or speed <= 0:
@@ -336,6 +357,8 @@ def serve(*, config=None, host="127.0.0.1", port=8765, speed=4.0, robot_host=Non
         server.simulation = Simulation(config, speed)
         source = RoboFlowTelemetry(robot_host) if robot_host else None
         server.twin = LiveTwin(server.simulation.config, source)
+        if pi_ssh:
+            server.real_capture = RealCapture(pi_ssh, pi_grab_script)
         print(f"Simulation browser service: http://{host}:{port}", flush=True)
         if host in ("0.0.0.0", "::"):
             addresses = _local_addresses()
@@ -348,6 +371,8 @@ def serve(*, config=None, host="127.0.0.1", port=8765, speed=4.0, robot_host=Non
         if robot_host:
             print(f"Read-only telemetry host candidates: {robot_host}", flush=True)
             print("Only one polling service per robot; each service holds one connection.", flush=True)
+        if pi_ssh:
+            print(f"Real camera capture enabled through ssh {pi_ssh} (one frame per click).", flush=True)
         server.serve_forever()
     finally:
         server.server_close()

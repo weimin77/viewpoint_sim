@@ -27,6 +27,22 @@ powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 
 仿真桌面需要 Tkinter 和可用的图形显示。窗口里点 **Run capture** 开始采集，**Camera Preview** 会显示最近保存的 RGB 图像。配置路径留空会使用 `configs/default.json`，输出路径留空会创建 `outputs/desktop_*`。采集完成后点 **Replay** 回放本次结果。
 
+### 浏览器仿真
+
+在仓库根目录启动服务，然后打开 `http://127.0.0.1:8765/`：
+
+```powershell
+.\.venv\Scripts\python.exe -m viewpoint_sim web
+```
+
+页面使用同一 MuJoCo 场景，支持拖动视角、模拟采集、停止和回放本次采集，并显示法兰位置与关节角。采集结果写入服务端的 `outputs/web_*`。可用 `--config` 指定仿真配置、`--speed` 调整回放速度、`--port` 修改端口。
+
+如需显示实机只读反馈，增加 `--robot-host <RoboFlow地址>`。右侧每 0.5 秒轮询使能、运动状态和六轴角度，并在独立 MuJoCo 模型中显示；断线、超时或未使能时标记离线，保留最后画面但不代表当前姿态。两个视图均可独立旋转、平移和缩放。当前直接按轴序映射角度，尚未验证关节零位、方向、TCP 或工位变换，不能视为已完成的数字孪生或用于实机安全判断。仿真通过也不能证明实机路径安全；网页不发送实机运动指令。
+
+增量开发接口：`GET /api/v1/simulation` 返回仿真状态；`GET /api/v1/telemetry` 返回 `status`、`message`、`joints_deg`、`tcp_pose`、`enabled`、`moving`、`received_unix_s`、`age_s`、`mapping` 和 `source`；`tcp_pose` 是控制器基座系 TCP 的 `[x, y, z, rx, ry, rz]`，单位分别为 mm 和 deg，旋转约定为 Rz·Ry·Rx。关节和 TCP 顺序读取，并非同步快照，不能用于运动安全判断。`GET /api/v1/live.jpg` 返回最近反馈渲染图。`viewpoint_sim.telemetry.LiveTwin` 使用提供 `read()` 的遥测源，便于替换或扩展，服务器禁用实机遥测时仍可独立运行仿真。离线状态和数据时间必须一起判断。
+
+若需让可信局域网内其他设备访问，用 `--host` 绑定本机的局域网 IPv4 地址，并在客户端访问 `http://该地址:8765/`。服务**没有身份认证或 TLS**，不要暴露到公网或不可信网络；访问者可启动和停止仿真任务、读取遥测。部署到 VPS 前须另加认证、TLS 和访问隔离；VPS 环境也需要 MuJoCo 支持的离屏渲染环境。
+
 ### 命令行采集和回放
 
 下面的短任务使用 [扰动与裁剪配置](configs/jitter_and_crop.json)，目标是在盘面上方约 330 mm 的一层采两张。输出目录应当是新建的或为空。Linux/WSL 上没有桌面窗口时可用 EGL 离屏渲染。

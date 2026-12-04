@@ -17,6 +17,12 @@ def main(argv=None):
     desktop.add_argument('--config')
     desktop.add_argument('--result',default='outputs/demo')
     desktop.add_argument('--speed',type=float,default=4.0)
+    web=sub.add_parser('web',help='Serve the simulation in a browser')
+    web.add_argument('--config')
+    web.add_argument('--host',default='127.0.0.1')
+    web.add_argument('--port',type=int,default=8765)
+    web.add_argument('--speed',type=float,default=4.0)
+    web.add_argument('--robot-host',help='Optional RoboFlow host for read-only joint telemetry')
     run=sub.add_parser('run',help='Generate and capture new views')
     run.add_argument('--config');run.add_argument('--output',default='outputs/my_run')
     mode=run.add_mutually_exclusive_group();mode.add_argument('--gui',action='store_true');mode.add_argument('--headless',action='store_true')
@@ -38,6 +44,9 @@ def main(argv=None):
         if a.command=='gui':
             from .desktop import launch
             return launch(config=a.config, result=a.result, speed=a.speed)
+        if a.command=='web':
+            from .web import serve
+            return serve(config=a.config, host=a.host, port=a.port, speed=a.speed, robot_host=a.robot_host)
         if a.command=='replay':replay(a.result,not a.headless,a.gif,a.physics,a.speed,not a.no_controls);return 0
         from .world import World
         cfg=load_config(getattr(a,'config',None))

@@ -1,0 +1,192 @@
+import json
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from unittest import mock
+from time import monotonic
+
+import mujoco
+import numpy as np
+
+from viewpoint_sim.config import load_config
+from viewpoint_sim.web import Handler, Simulation
+from viewpoint_sim.web_scene import set_camera_preset, update_scene
+from viewpoint_sim.telemetry import LiveTwin, RoboFlowTelemetry
+from viewpoint_sim.world import World
+
+
+class FakeSimulation:
+    def __init__(self):
+        self.started = []
+
+    def start(self, action):
+        self.started.append(action)
+
+    def snapshot(self):
+        return {"busy": False, "status": "Ready"}
+
+    def image(self, name):
+        return b"jpeg" if name == "scene" else None
+
+
+class WebHandlerTests(unittest.TestCase):
+    def setUp(self):
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.token = "test-token"
+        self.server.simulation = FakeSimulation()
+        self.thread = threading.Thread(target=self.server.serve_forever)
+        self.thread.start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.thread.join()
+        self.server.server_close()
+
+    def test_state_image_and_missing_preview(self):
+        with urlopen(self.url + "/api/state") as response:
+            self.assertEqual(json.load(response)["status"], "Ready")
+        with urlopen(self.url + "/api/scene.jpg") as response:
+            self.assertEqual(response.read(), b"jpeg")
+            self.assertEqual(response.headers.get_content_type(), "image/jpeg")
+        with self.assertRaises(HTTPError) as error:
+            urlopen(self.url + "/api/camera.jpg")
+        self.assertEqual(error.exception.code, 404)
+
+    def test_commands_require_token(self):
+        request = Request(self.url + "/api/capture", data=b"{}", method="POST")
+        with self.assertRaises(HTTPError) as error:
+            urlopen(request)
+        self.assertEqual(error.exception.code, 403)
+        self.assertEqual(self.server.simulation.started, [])
+        request.add_header("X-Simulation-Token", "test-token")
+        with urlopen(request) as response:
+            self.assertTrue(json.load(response)["ok"])
+        self.assertEqual(self.server.simulation.started, ["capture"])
+
+    def test_invalid_json_does_not_start_job(self):
+        request = Request(self.url + "/api/capture", data=b"{", method="POST",
+                          headers={"X-Simulation-Token": "test-token"})
+        with self.assertRaises(HTTPError) as error:
+            urlopen(request)
+        self.assertEqual(error.exception.code, 400)
+        self.assertEqual(self.server.simulation.started, [])
+
+
+class CameraCommandTests(unittest.TestCase):
+    def test_browser_hardware_is_visual_only(self):
+        with World(load_config()) as world:
+            joints = world.q.copy()
+            optical_pose = world.camera_pose().copy()
+            collision = world.collision_current()
+            camera = mujoco.MjvCamera()
+            set_camera_preset(camera, "home")
+            option = mujoco.MjvOption()
+            option.geomgroup[3:] = 0
+            option.geomgroup[4] = 1
+            with mujoco.Renderer(world.model, width=700, height=700) as renderer:
+                update_scene(renderer, world, camera, option)
+                objects = {geom.objid: geom for geom in
+                           (renderer.scene.geoms[i] for i in range(renderer.scene.ngeom))
+                           if geom.objtype == mujoco.mjtObj.mjOBJ_GEOM}
+                for name in ("col_camera_housing", "col_camera_bracket"):
+                    self.assertEqual(objects[world.model.geom(name).id].rgba[3], 0)
+                for name in ("vis_mount_plate", "vis_d405_housing", "vis_d405_face"):
+                    geom = world.model.geom(name)
+                    self.assertEqual(geom.group[0], 4)
+                    self.assertEqual(geom.contype[0], 0)
+                    self.assertEqual(geom.conaffinity[0], 0)
+                    self.assertGreater(objects[geom.id].rgba[3], 0)
+            np.testing.assert_array_equal(world.q, joints)
+            np.testing.assert_array_equal(world.camera_pose(), optical_pose)
+            self.assertEqual(world.collision_current(), collision)
+
+    def test_camera_movement_is_bounded_and_finite(self):
+        simulation = Simulation.__new__(Simulation)
+        simulation.lock = threading.Lock()
+        simulation.pending_camera = None
+        simulation.move_camera("rotate", 0.1, -0.2)
+        self.assertEqual(simulation.pending_camera, ("rotate", 0.1, -0.2))
+        for action, dx, dy in (("bad", 0, 0), ("rotate", float("nan"), 0),
+                               ("zoom", 0, 2), ("pan", True, 0)):
+            with self.subTest(action=action, dx=dx, dy=dy):
+                with self.assertRaises(ValueError):
+                    simulation.move_camera(action, dx, dy)
+
+    def test_camera_movements_accumulate_before_render(self):
+        simulation = Simulation.__new__(Simulation)
+        simulation.lock = threading.Lock()
+        simulation.pending_camera = None
+        simulation.move_camera("rotate", 0.1, 0.2)
+        simulation.move_camera("rotate", 0.2, -0.1)
+        action, dx, dy = simulation.pending_camera
+        self.assertEqual(action, "rotate")
+        self.assertAlmostEqual(dx, 0.3)
+        self.assertAlmostEqual(dy, 0.1)
+
+        twin = LiveTwin({}, source=None)
+        twin.thread = mock.Mock()
+        twin.move_camera("pan", 0.1, 0.2)
+        twin.move_camera("pan", 0.2, -0.1)
+        action, dx, dy = twin.pending_camera
+        self.assertEqual(action, "pan")
+        self.assertAlmostEqual(dx, 0.3)
+        self.assertAlmostEqual(dy, 0.1)
+        self.assertTrue(twin.camera_event.is_set())
+
+
+class TelemetryTests(unittest.TestCase):
+    def test_fragmented_responses_use_only_read_commands(self):
+        connection = mock.MagicMock()
+        connection.__enter__.return_value = connection
+        connection.recv.side_effect = [
+            b"state_", b"check:1", b"check_running:0",
+            b"get_angles:[1,2,", b"3,4,5,6]",
+            b"get_coords:[100,200,", b"300,180,0,90]",
+        ]
+        with mock.patch("viewpoint_sim.telemetry.socket.create_connection",
+                        return_value=connection):
+            sample = RoboFlowTelemetry("robot").read()
+        self.assertEqual(sample["joints_deg"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(sample["tcp_pose"], [100, 200, 300, 180, 0, 90])
+        self.assertFalse(sample["moving"])
+        self.assertEqual([call.args[0] for call in connection.sendall.call_args_list],
+                         [b"state_check()\n", b"check_running()\n", b"get_angles()\n",
+                          b"get_coords()\n"])
+
+    def test_disabled_robot_feedback_is_rejected(self):
+        connection = mock.MagicMock()
+        connection.__enter__.return_value = connection
+        connection.recv.side_effect = [b"state_check:0", b"check_running:0",
+                                       b"get_angles:[0,0,0,0,0,0]",
+                                       b"get_coords:[100,200,300,180,0,90]"]
+        with mock.patch("viewpoint_sim.telemetry.socket.create_connection",
+                        return_value=connection):
+            with self.assertRaisesRegex(RuntimeError, "disabled"):
+                RoboFlowTelemetry("robot").read()
+
+    def test_invalid_tcp_feedback_is_rejected(self):
+        for coords in (b"[1,2,3]", b"[1,2,3,4,5,NaN]", b"[1,2,3,4,5,true]"):
+            with self.subTest(coords=coords):
+                connection = mock.MagicMock()
+                connection.__enter__.return_value = connection
+                connection.recv.side_effect = [b"state_check:1", b"check_running:0",
+                                               b"get_angles:[1,2,3,4,5,6]",
+                                               b"get_coords:" + coords]
+                with mock.patch("viewpoint_sim.telemetry.socket.create_connection",
+                                return_value=connection):
+                    with self.assertRaisesRegex(ValueError, "TCP feedback"):
+                        RoboFlowTelemetry("robot").read()
+
+    def test_stale_feedback_is_explicit(self):
+        twin = LiveTwin({}, source=None, stale_after=1)
+        twin.state.update(status="live", message="Read-only joint feedback")
+        twin.last_received = monotonic() - 2
+        self.assertEqual(twin.snapshot()["status"], "stale")
+        self.assertIn("frozen", twin.snapshot()["message"])
+
+
+if __name__ == "__main__":
+    unittest.main()

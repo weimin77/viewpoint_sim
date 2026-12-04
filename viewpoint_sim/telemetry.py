@@ -1,0 +1,182 @@
+"""Read-only robot telemetry and a separate MuJoCo feedback view."""
+
+import json
+import logging
+import math
+import socket
+import threading
+from time import monotonic, time
+
+import numpy as np
+
+from .web_image import jpeg
+from .web_scene import set_camera_preset, update_scene
+from .world import World
+
+
+logger = logging.getLogger(__name__)
+
+
+class RoboFlowTelemetry:
+    """Minimal read-only RoboFlow adapter. No motion commands are exposed."""
+
+    def __init__(self, host, port=5001, timeout=2.0):
+        self.host, self.port, self.timeout = host, port, timeout
+
+    def read(self):
+        with socket.create_connection((self.host, self.port), timeout=self.timeout) as connection:
+            connection.settimeout(self.timeout)
+            values = {}
+            for name in ("state_check", "check_running", "get_angles", "get_coords"):
+                connection.sendall((name + "()\n").encode("ascii"))
+                prefix = (name + ":").encode("ascii")
+                reply = b""
+                while len(reply) <= 4096:
+                    chunk = connection.recv(4096 - len(reply) + 1)
+                    if not chunk:
+                        raise RuntimeError(f"Incomplete RoboFlow response for {name}")
+                    reply += chunk
+                    if not (prefix.startswith(reply) or reply.startswith(prefix)):
+                        raise RuntimeError(f"Unexpected RoboFlow response for {name}")
+                    payload = reply[len(prefix):].strip()
+                    if reply.startswith(prefix) and (payload.endswith(b"]") if name in ("get_angles", "get_coords")
+                                                      else payload in (b"0", b"1")):
+                        break
+                else:
+                    raise RuntimeError(f"Oversized RoboFlow response for {name}")
+                values[name] = json.loads(payload)
+        enabled, moving, angles, coords = (values[name] for name in
+                                           ("state_check", "check_running", "get_angles", "get_coords"))
+        if type(enabled) is not int or enabled not in (0, 1):
+            raise ValueError("Invalid RoboFlow enabled state")
+        if type(moving) is not int or moving not in (0, 1):
+            raise ValueError("Invalid RoboFlow motion state")
+        if not isinstance(angles, list) or len(angles) != 6 or any(
+            isinstance(v, bool) or not isinstance(v, (int, float))
+            or not math.isfinite(v) or abs(v) > 360 for v in angles
+        ):
+            raise ValueError("Invalid RoboFlow joint feedback")
+        if not isinstance(coords, list) or len(coords) != 6 or any(
+            isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+            for v in coords
+        ):
+            raise ValueError("Invalid RoboFlow TCP feedback")
+        if not enabled:
+            raise RuntimeError("Robot is disabled; joint feedback is not reliable")
+        return {"joints_deg": angles, "tcp_pose": coords, "enabled": True, "moving": bool(moving)}
+
+
+class LiveTwin:
+    """Poll a telemetry adapter; render raw joint feedback without robot control."""
+
+    def __init__(self, config, source=None, interval=0.5, stale_after=3.0):
+        self.config, self.source = config, source
+        self.interval, self.stale_after = interval, stale_after
+        self.lock = threading.Lock()
+        self.stop_event = threading.Event()
+        self.camera_event = threading.Event()
+        self.state = {"status": "offline" if source is None else "connecting",
+                      "message": "No robot configured" if source is None else "Waiting for feedback",
+                      "joints_deg": None, "tcp_pose": None, "enabled": None, "moving": None,
+                      "received_unix_s": None, "mapping": "unverified",
+                      "source": "roboflow" if source is not None else "none"}
+        self.last_received = None
+        self.frame = None
+        self.pending_camera = None
+        self.thread = None
+        if source is not None:
+            self.thread = threading.Thread(target=self._worker, name="live-twin", daemon=True)
+            self.thread.start()
+
+    def snapshot(self):
+        with self.lock:
+            state = dict(self.state)
+            age = None if self.last_received is None else monotonic() - self.last_received
+        state["age_s"] = None if age is None else round(age, 2)
+        if state["status"] == "live" and age is not None and age > self.stale_after:
+            state["status"] = "stale"
+            state["message"] = "Feedback timed out; displayed pose is frozen"
+        return state
+
+    def image(self):
+        with self.lock:
+            return self.frame
+
+    def move_camera(self, action, dx, dy):
+        if action not in ("rotate", "pan", "zoom", "home", "top", "front"):
+            raise ValueError("Unknown camera action")
+        if any(isinstance(v, bool) or not isinstance(v, (int, float))
+               or not math.isfinite(v) or abs(v) > 1 for v in (dx, dy)):
+            raise ValueError("Camera deltas must be finite values between -1 and 1")
+        if self.thread is None:
+            raise ValueError("Live telemetry is not configured")
+        with self.lock:
+            pending = self.pending_camera
+            if pending is not None and pending[0] == action and action in ("rotate", "pan", "zoom"):
+                dx += pending[1]
+                dy += pending[2]
+            self.pending_camera = (action, dx, dy)
+        self.camera_event.set()
+
+    def close(self):
+        self.stop_event.set()
+        self.camera_event.set()
+        if self.thread is not None:
+            self.thread.join(timeout=8)
+            if self.thread.is_alive():
+                logger.warning("Live telemetry worker did not stop in time")
+
+    def _worker(self):
+        import mujoco
+
+        try:
+            with World(self.config) as world:
+                camera = mujoco.MjvCamera()
+                set_camera_preset(camera, "home")
+                option = mujoco.MjvOption()
+                option.geomgroup[3:] = 0
+                option.geomgroup[4] = 1
+                with mujoco.Renderer(world.model, width=700, height=700) as renderer:
+                    next_read = 0.0
+                    has_sample = False
+                    while not self.stop_event.is_set():
+                        sample = None
+                        if monotonic() >= next_read:
+                            try:
+                                sample = self.source.read()
+                                world.set_q(np.radians(sample["joints_deg"]))
+                                has_sample = True
+                            except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as error:
+                                logger.warning("Robot telemetry unavailable: %s", error)
+                                with self.lock:
+                                    self.state.update(status="offline", message=str(error),
+                                                      enabled=None, moving=None)
+                            next_read = monotonic() + self.interval
+                        self.camera_event.clear()
+                        with self.lock:
+                            movement, self.pending_camera = self.pending_camera, None
+                        if has_sample and (sample is not None or movement is not None):
+                            update_scene(renderer, world, camera, option)
+                            if movement is not None:
+                                action, dx, dy = movement
+                                if action in ("home", "top", "front"):
+                                    set_camera_preset(camera, action)
+                                else:
+                                    kind = {"rotate": mujoco.mjtMouse.mjMOUSE_ROTATE_V,
+                                            "pan": mujoco.mjtMouse.mjMOUSE_MOVE_V,
+                                            "zoom": mujoco.mjtMouse.mjMOUSE_ZOOM}[action]
+                                    mujoco.mjv_moveCamera(world.model, kind, dx, dy, renderer.scene, camera)
+                                update_scene(renderer, world, camera, option)
+                            frame = jpeg(renderer.render())
+                            with self.lock:
+                                if sample is not None:
+                                    self.state.update(sample, status="live", message="Read-only joint feedback",
+                                                      received_unix_s=time())
+                                    self.last_received = monotonic()
+                                self.frame = frame
+                        self.camera_event.wait(max(0.0, next_read - monotonic()))
+        except Exception as error:
+            logger.exception("Live twin worker failed")
+            with self.lock:
+                self.state.update(status="error", message=f"Live twin failed: {error}",
+                                  enabled=None, moving=None)

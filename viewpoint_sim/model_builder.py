@@ -124,6 +124,13 @@ def build_model_xml(cfg, meshdir=None):
     E.SubElement(housing,'geom',name='col_camera_housing',type='box',size=numbers(half),rgba='.08 .14 .20 1',group='1')
     bracket=E.SubElement(base,'body',name='camera_bracket',pos=numbers(cam['bracket_center_F_m']))
     E.SubElement(bracket,'geom',name='col_camera_bracket',type='box',size=numbers(np.array(cam['bracket_size_m'])/2),rgba='.10 .65 .68 1',group='1')
+    # Browser-only illustrative hardware; collision and optical geometry remain unchanged.
+    E.SubElement(base,'geom',name='vis_mount_plate',type='box',pos='.003 0 0',
+                 size='.003 .03 .03',rgba='.12 .14 .16 1',group='4',contype='0',conaffinity='0',mass='0')
+    E.SubElement(base,'geom',name='vis_d405_housing',type='box',pos='.0175 0 0',
+                 size='.0115 .021 .021',rgba='.72 .74 .74 1',group='4',contype='0',conaffinity='0',mass='0')
+    E.SubElement(base,'geom',name='vis_d405_face',type='box',pos='.0295 0 0',
+                 size='.0005 .020 .020',rgba='.08 .09 .10 1',group='4',contype='0',conaffinity='0',mass='0')
     E.SubElement(base,'site',name='camera_optical',pos=numbers(mount[:3,3]),quat=quat(mount[:3,:3]),size='.003',rgba='0 0 0 0')
     optical_to_gl=np.diag([1,-1,-1])
     camera_attrs=dict(sensorsize='640 360',resolution='640 360',focal='337.2 324.7',principal='0 0',ipd='0')

@@ -91,9 +91,8 @@ class CameraCommandTests(unittest.TestCase):
                 objects = {geom.objid: geom for geom in
                            (renderer.scene.geoms[i] for i in range(renderer.scene.ngeom))
                            if geom.objtype == mujoco.mjtObj.mjOBJ_GEOM}
-                for name in ("col_camera_housing", "col_camera_bracket"):
-                    self.assertEqual(objects[world.model.geom(name).id].rgba[3], 0)
-                for name in ("vis_mount_plate", "vis_d405_housing", "vis_d405_face"):
+                self.assertEqual(objects[world.model.geom("col_camera_housing").id].rgba[3], 0)
+                for name in ("vis_mount_plate", "vis_d405_housing", "vis_d405_face", "vis_d405_lens"):
                     geom = world.model.geom(name)
                     self.assertEqual(geom.group[0], 4)
                     self.assertEqual(geom.contype[0], 0)

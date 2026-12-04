@@ -13,10 +13,7 @@ def update_scene(renderer, world, camera, option):
     import mujoco
 
     renderer.update_scene(world.data, camera=camera, scene_option=option)
-    hidden = {
-        world.model.geom("col_camera_housing").id,
-        world.model.geom("col_camera_bracket").id,
-    }
+    hidden = {world.model.geom("col_camera_housing").id}
     for index in range(renderer.scene.ngeom):
         geom = renderer.scene.geoms[index]
         if geom.objtype == mujoco.mjtObj.mjOBJ_GEOM and geom.objid in hidden:

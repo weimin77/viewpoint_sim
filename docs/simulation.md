@@ -29,7 +29,7 @@
 
 双视图使用正方形渲染画面并铺满面板；面板比例不同时边缘会被裁切，可滚轮缩小或旋转视角查看。中间采集预览按原图比例占满栏宽，窄屏或矮屏改为纵向滚动布局。
 
-浏览器中的 D405 外观和转接板由 `camera.T_FC` 摆放，属于展示用几何（geomgroup 4、无碰撞）；碰撞外壳按同一安装矩阵生成，实机支架尺寸仍未经测量。`camera.T_FC` 是 2026-12-04 的实测结果：12 个静止位姿、URDF 正运动学法兰位姿和棋盘角点做 `calibrateHandEye`，棋盘在基座系一致性 0.218 mm / 0.049°。关节映射写在 `robot.joint_mapping`（`q_urdf = signs * q_controller + offsets_deg`），已验收。`robot.tool` 和 `robot.base` 仍是声明值。控制器的姿态输出与 URDF 法兰姿态在宽工作空间内不一致，这条通道只记录、不参与几何。 [标定绑定源码](../viewpoint_sim/calibration.py)、[帧命令](#cli-py--子命令分发)
+浏览器中的腕部组件按转接板图纸重建：终端法兰（URDF 未建模的约 15 mm 过渡件）→ 70×64×3 mm 转接板（含四颗 M3 螺钉头）→ 42×42×23 mm D405 机身 → 镜头，全部为展示用几何（geomgroup 4、无碰撞）；碰撞代理只保留相机机身方块。相机光心仍由实测 `camera.T_FC` 决定，与这些示意尺寸无关。关节映射写在 `robot.joint_mapping`（`q_urdf = signs * q_controller + offsets_deg`），已验收。`robot.tool` 和 `robot.base` 仍是声明值。控制器的姿态输出与 URDF 法兰姿态在宽工作空间内不一致，这条通道只记录、不参与几何。 [标定绑定源码](../viewpoint_sim/calibration.py)、[帧命令](#cli-py--子命令分发)
 
 ### `config.py` — 场景加载、默认项与校验
 

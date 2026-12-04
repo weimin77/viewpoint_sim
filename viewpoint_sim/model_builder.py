@@ -120,32 +120,43 @@ def build_model_xml(cfg, meshdir=None):
                      rgba='.8 .2 .2 .15',group='3',mass='0')
     mount=mount_transform(cfg);cam=cfg['camera']
     mount_rotation, mount_position = mount[:3,:3], mount[:3,3]
-    half=np.array(cam['housing_size_m'])/2
-    # The calibrated optical centre can sit closer to the flange than the housing
-    # is deep. Clamping the collision proxy to the flange plane keeps it out of
-    # the wrist convex hull while still containing the optical centre.
-    camera_axis = mount_rotation[:,2]
-    axial = float(camera_axis @ mount_position)
-    lateral = mount_position - camera_axis*axial
-    center_axial = half[2] if axial - 2*half[2] < 0 else axial - half[2]
-    housing_center = lateral + camera_axis*center_axial
-    housing=E.SubElement(base,'body',name='camera_housing',pos=numbers(housing_center),quat=quat(mount_rotation))
-    E.SubElement(housing,'geom',name='col_camera_housing',type='box',size=numbers(half),rgba='.08 .14 .20 1',group='1')
-    bracket=E.SubElement(base,'body',name='camera_bracket',pos=numbers(cam['bracket_center_F_m']))
-    E.SubElement(bracket,'geom',name='col_camera_bracket',type='box',size=numbers(np.array(cam['bracket_size_m'])/2),rgba='.10 .65 .68 1',group='1')
-    # Browser-only illustrative D405 assembly, anchored on the calibrated mount so
-    # it follows the real optical centre. It carries no collision and does not
-    # change the camera centre, intrinsics or the collision housing.
-    def camera_axis_point(offset):
-        return numbers(mount_position + mount_rotation @ np.asarray(offset, dtype=float))
-
-    visual_half = half + .0003
-    E.SubElement(base,'geom',name='vis_d405_housing',type='box',pos=numbers(housing_center),
-                 quat=quat(mount_rotation),size=numbers(visual_half),rgba='.72 .74 .74 1',group='4',contype='0',conaffinity='0',mass='0')
-    E.SubElement(base,'geom',name='vis_d405_face',type='box',pos=camera_axis_point([0,0,.001]),
-                 quat=quat(mount_rotation),size='.020 .020 .001',rgba='.08 .09 .10 1',group='4',contype='0',conaffinity='0',mass='0')
-    E.SubElement(base,'geom',name='vis_mount_plate',type='box',pos='0 0 .0015',
-                 size='.030 .030 .0015',rgba='.12 .14 .16 1',group='4',contype='0',conaffinity='0',mass='0')
+    # Mechanical assembly in the link6 frame: the tool axis is +X, the flange
+    # mounting face sits flange_offset_m out, the adapter plate goes on it and
+    # the D405 body sits on the plate with its lens facing along +X. The optical
+    # centre itself comes from the measured T_FC and stays independent of these
+    # illustrative dimensions.
+    face_x = float(cam['flange_offset_m'])
+    wrist_x = float(cam['wrist_face_offset_m'])
+    terminal = np.asarray(cam['terminal_flange_size_m'], dtype=float)  # width_y, height_z
+    plate = np.asarray(cam['adapter_size_m'], dtype=float)      # depth_x, width_y, height_z
+    body = np.asarray(cam['body_size_m'], dtype=float)
+    terminal_center = (wrist_x + face_x) / 2.0
+    plate_center = face_x + plate[0] / 2.0
+    body_center = face_x + plate[0] + body[0] / 2.0
+    body_front = face_x + plate[0] + body[0]
+    E.SubElement(base,'geom',name='vis_terminal_flange',type='box',
+                 pos=numbers([terminal_center,0,0]),
+                 size=numbers([(face_x-wrist_x)/2,terminal[0]/2,terminal[1]/2]),
+                 rgba='.45 .47 .50 1',group='4',contype='0',conaffinity='0',mass='0')
+    E.SubElement(base,'geom',name='vis_mount_plate',type='box',pos=numbers([plate_center,0,0]),
+                 size=numbers(plate/2),rgba='.62 .64 .66 1',group='4',contype='0',conaffinity='0',mass='0')
+    E.SubElement(base,'geom',name='vis_d405_housing',type='box',pos=numbers([body_center,0,0]),
+                 size=numbers(body/2),rgba='.72 .74 .74 1',group='4',contype='0',conaffinity='0',mass='0')
+    E.SubElement(base,'geom',name='vis_d405_face',type='box',pos=numbers([body_front-0.0005,0,0]),
+                 size=numbers([0.0005,body[1]/2*0.96,body[2]/2*0.96]),rgba='.06 .07 .08 1',group='4',contype='0',conaffinity='0',mass='0')
+    lens_axis = quat(Rotation.from_euler('y',90,degrees=True).as_matrix())
+    E.SubElement(base,'geom',name='vis_d405_lens',type='cylinder',
+                 pos=numbers([body_front+float(cam['lens_length_m'])/2,0,0]),quat=lens_axis,
+                 size=f"{float(cam['lens_diameter_m'])/2:.6g} {float(cam['lens_length_m'])/2:.6g}",
+                 rgba='.10 .11 .12 1',group='4',contype='0',conaffinity='0',mass='0')
+    for index,(sy,sz) in enumerate(((-1,-1),(-1,1),(1,-1),(1,1))):
+        E.SubElement(base,'geom',name=f'vis_flange_screw_{index}',type='cylinder',
+                     pos=numbers([face_x+plate[0]+0.0015,sy*0.02825,sz*0.024]),quat=lens_axis,
+                     size='.0025 .0015',rgba='.35 .37 .40 1',group='4',contype='0',conaffinity='0',mass='0')
+    # Collision proxy for the camera body (bolted to the flange, excluded from
+    # the wrist self-collision below).
+    housing=E.SubElement(base,'body',name='camera_housing',pos=numbers([body_center,0,0]))
+    E.SubElement(housing,'geom',name='col_camera_housing',type='box',size=numbers(body/2),rgba='.08 .14 .20 1',group='1')
     E.SubElement(base,'site',name='camera_optical',pos=numbers(mount_position),quat=quat(mount_rotation),size='.003',rgba='0 0 0 0')
     optical_to_gl=np.diag([1,-1,-1])
     rgb=cam['rgb']
@@ -165,8 +176,7 @@ def build_model_xml(cfg, meshdir=None):
     # construction. Those pairs are excluded from self-collision; camera versus
     # environment checks stay active.
     allowed.update(tuple(sorted(pair)) for pair in [
-        ('link6','camera_housing'),('link5','camera_housing'),('link6','camera_bracket'),
-        ('link5','camera_bracket'),('camera_housing','camera_bracket')])
+        ('link6','camera_housing'),('link5','camera_housing')])
     for a,b in sorted(allowed):E.SubElement(contact,'exclude',body1=a,body2=b)
     actuator=E.SubElement(root,'actuator')
     for j in urdf.findall('joint'):

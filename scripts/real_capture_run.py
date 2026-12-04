@@ -63,7 +63,7 @@ def main(argv=None):
         views = views[: args.limit]
     if not views:
         raise SystemExit("no accepted views in that result")
-    session = args.out or str(Path("outputs") / f"real_run_{datetime.now().strftime('%Y%m%d_%H%M%S')}")
+    session = str(Path(args.out or Path("outputs") / f"real_run_{datetime.now().strftime('%Y%m%d_%H%M%S')}").resolve())
 
     print(f"{len(views)} view(s) from {views_file}")
     previous = None
@@ -108,7 +108,7 @@ def main(argv=None):
                 "samples": ack["samples"],
                 "settle_s": ack["settle_s"],
                 "tcp_mm_deg": tcp.tolist(),
-                "image": str(local.relative_to(ROOT)).replace("\\", "/"),
+                "image": str(local.resolve().relative_to(ROOT.resolve())).replace("\\", "/"),
                 "sim_target_T_BC": view.get("T_BC_target"),
             })
         print("returning to the start pose")

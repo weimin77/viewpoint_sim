@@ -1,0 +1,333 @@
+{
+  "description": "Real workcell measured 2026-12-04: a 300x225 mm chessboard on the lab table with three printed models. The oven is disabled, the tray is the board footprint and the foods are the measured model boxes; heights are approximate because the D405 depth field is curved.",
+  "robot": {
+    "base_position_B_m": [
+      -0.14,
+      0,
+      0
+    ],
+    "home_q_rad": [
+      0,
+      0.4,
+      -1.2,
+      0.4,
+      -1.54,
+      0
+    ],
+    "joint_mapping": {
+      "description": "Controller joint values to URDF joint values: q_urdf = signs * q_controller + offsets_deg. Identified on 2026-12-04 from twelve static poses (position residual 0.02 mm, board consistency 0.22 mm); the J6 sign was fixed by comparing camera images with the model.",
+      "signs": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        -1
+      ],
+      "offsets_deg": [
+        0.0,
+        90.0,
+        0.0,
+        90.0,
+        0.0,
+        0.0
+      ],
+      "verified": true
+    },
+    "tool": {
+      "description": "Flange (link6) to controller TCP. Left at identity as a declaration; the camera mount below is measured directly in the flange frame, so this transform is not used for rendering.",
+      "T_flange_tcp_mm": [
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "verified": false
+    },
+    "base": {
+      "description": "Model base to controller base relation. Declared for the mapping work only; it is reported but not applied to geometry.",
+      "T_model_base_controller_base_mm": [
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "verified": false
+    }
+  },
+  "camera": {
+    "description": "D405 aligned rectified pinhole at the 640x360 profile. Distortion is not modelled; the stream is treated as rectified and depth is aligned to RGB.",
+    "rgb": {
+      "width": 640,
+      "height": 360,
+      "fx": 327.5213317871094,
+      "fy": 327.2075500488281,
+      "cx": 321.9606018066406,
+      "cy": 183.8057098388672
+    },
+    "depth_range_m": [
+      0.07,
+      0.8
+    ],
+    "T_FC": [
+      [
+        -0.007330826668166819,
+        0.006187008819764056,
+        0.9999539888926022,
+        0.03712590155211553
+      ],
+      [
+        -0.4085680242526901,
+        0.9126869559141518,
+        -0.008642341257568117,
+        0.0053527608792783374
+      ],
+      [
+        -0.9126984324181865,
+        -0.4086125810912127,
+        -0.004162935906578125,
+        0.0059883248624096105
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "calibration_note": "Measured 2026-12-04 with cv2.calibrateHandEye(PARK) from twelve static poses and URDF forward kinematics (no controller orientation). Board consistency 0.218 mm / 0.049 deg, reprojection 0.23 px, split-half 1.4 mm / 0.44 deg. Camera optical axis is the tool axis (flange +X of link6).",
+    "wrist_face_offset_m": -0.001,
+    "flange_offset_m": 0.0147,
+    "terminal_flange_size_m": [
+      0.07,
+      0.07
+    ],
+    "terminal_flange_depth_m": 0.003,
+    "official_adapter_depth_m": 0.0127,
+    "official_adapter_boss_size_m": [
+      0.056,
+      0.046
+    ],
+    "adapter_depth_m": 0.003,
+    "body_size_m": [
+      0.023,
+      0.042,
+      0.042
+    ],
+    "lens_diameter_m": 0.022,
+    "lens_length_m": 0.004,
+    "aligned_to_rgb": true
+  },
+  "roi": {
+    "food_min_B": [
+      0.1797701358006312,
+      -0.08906020767335705,
+      -0.0128
+    ],
+    "food_max_B": [
+      0.37735988926340136,
+      0.23668961794910837,
+      0.05720000000000001
+    ],
+    "tray_corners_B": [
+      [
+        381.6441135922221,
+        196.38362652165748,
+        -2.315574397965615
+      ],
+      [
+        391.2151019825006,
+        -103.4636590048337,
+        -2.276285366874787
+      ],
+      [
+        166.33190707462535,
+        -110.64196023995795,
+        -3.2865523634475817
+      ],
+      [
+        156.76091868434685,
+        189.20532528653322,
+        -3.3258413945384095
+      ]
+    ],
+    "teach_timestamp": "2026-12-04T21:45:55+08:00",
+    "tcp_probe_offset_m": [
+      0,
+      0,
+      0.1
+    ],
+    "tray_z_B_m": -0.0028
+  },
+  "sampling": {
+    "x_B_m": [
+      0.16,
+      0.39
+    ],
+    "y_B_m": [
+      -0.11,
+      0.2
+    ],
+    "heights_above_tray_m": [
+      0.4,
+      0.45,
+      0.5
+    ]
+  },
+  "motion": {
+    "collision_margin_m": 0.01
+  },
+  "scene": {
+    "table": {
+      "position_B_m": [
+        0.274,
+        0.043,
+        -0.055
+      ],
+      "size_m": [
+        0.9,
+        0.8,
+        0.1
+      ]
+    },
+    "tray": {
+      "position_B_m": [
+        0.274,
+        0.043,
+        -0.0088
+      ],
+      "size_m": [
+        0.234,
+        0.307,
+        0.012
+      ],
+      "lip_height_m": 0.0
+    },
+    "obstacles": [],
+    "foods": [
+      {
+        "name": "food_A_fish",
+        "shape": "box",
+        "position_B_m": [
+          0.2497701358006312,
+          -0.01906020767335706,
+          0.0222
+        ],
+        "size_m": [
+          0.12,
+          0.12,
+          0.05
+        ],
+        "rgba": [
+          0.72,
+          0.76,
+          0.7,
+          1
+        ]
+      },
+      {
+        "name": "food_B_corn",
+        "shape": "box",
+        "position_B_m": [
+          0.30735988926340135,
+          0.16668961794910836,
+          0.0197
+        ],
+        "size_m": [
+          0.12,
+          0.12,
+          0.045
+        ],
+        "rgba": [
+          0.9,
+          0.75,
+          0.25,
+          1
+        ]
+      },
+      {
+        "name": "food_C_brown",
+        "shape": "box",
+        "position_B_m": [
+          0.3274762591844978,
+          0.07329628972742398,
+          0.014700000000000001
+        ],
+        "size_m": [
+          0.0779379965645488,
+          0.07728454360719814,
+          0.035
+        ],
+        "rgba": [
+          0.45,
+          0.28,
+          0.18,
+          1
+        ]
+      }
+    ],
+    "oven": {
+      "enabled": false,
+      "x_B_m": [
+        0.18,
+        0.58
+      ],
+      "y_B_m": [
+        -0.25,
+        0.25
+      ],
+      "z_B_m": [
+        0.005,
+        0.38
+      ],
+      "wall_thickness_m": 0.014,
+      "rack_z_B_m": 0.071,
+      "rack_rod_radius_m": 0.003,
+      "rail_heights_B_m": [
+        0.071,
+        0.22,
+        0.37
+      ]
+    }
+  }
+}

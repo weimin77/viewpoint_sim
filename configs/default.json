@@ -68,7 +68,7 @@
   "sampling": {
     "x_B_m": [0.24, 0.46],
     "y_B_m": [-0.12, 0.12],
-    "heights_above_tray_m": [0.261, 0.36, 0.42]
+    "heights_above_tray_m": [0.3, 0.36, 0.42]
   },
   "motion": {
     "collision_margin_m": 0.01

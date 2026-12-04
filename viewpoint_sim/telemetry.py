@@ -47,14 +47,27 @@ class RoboFlowTelemetry:
     """
 
     def __init__(self, host, port=5001, timeout=2.0):
-        self.host, self.port, self.timeout = host, port, timeout
+        if isinstance(host, str):
+            host = [part.strip() for part in host.split(",")]
+        self.hosts = [part for part in host if part]
+        if not self.hosts:
+            raise ValueError("At least one RoboFlow host is required")
+        self.host, self.port, self.timeout = self.hosts[0], port, timeout
         self._socket = None
         self.connections = 0
 
     def _connect(self):
-        self._socket = socket.create_connection((self.host, self.port), timeout=self.timeout)
-        self._socket.settimeout(self.timeout)
-        self.connections += 1
+        errors = []
+        for candidate in [self.host] + [name for name in self.hosts if name != self.host]:
+            try:
+                self._socket = socket.create_connection((candidate, self.port), timeout=self.timeout)
+                self._socket.settimeout(self.timeout)
+                self.host = candidate
+                self.connections += 1
+                return
+            except OSError as error:
+                errors.append(f"{candidate}: {error}")
+        raise OSError("No RoboFlow host reachable (" + "; ".join(errors) + ")")
 
     def close(self):
         if self._socket is not None:

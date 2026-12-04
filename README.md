@@ -41,7 +41,9 @@ powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 
 增量开发接口：`GET /api/v1/simulation` 返回仿真状态；`GET /api/v1/telemetry` 返回 `status`、`message`、`joints_deg`、`tcp_pose`、`enabled`、`moving`、`received_unix_s`、`age_s`、`mapping` 和 `source`；`tcp_pose` 是控制器基座系 TCP 的 `[x, y, z, rx, ry, rz]`，单位分别为 mm 和 deg，旋转约定为 Rz·Ry·Rx。关节和 TCP 顺序读取，并非同步快照，不能用于运动安全判断。`GET /api/v1/live.jpg` 返回最近反馈渲染图。`viewpoint_sim.telemetry.LiveTwin` 使用提供 `read()` 的遥测源，便于替换或扩展，服务器禁用实机遥测时仍可独立运行仿真。离线状态和数据时间必须一起判断。
 
-若需让可信局域网内其他设备访问，用 `--host` 绑定本机的局域网 IPv4 地址，并在客户端访问 `http://该地址:8765/`。服务**没有身份认证或 TLS**，不要暴露到公网或不可信网络；访问者可启动和停止仿真任务、读取遥测。部署到 VPS 前须另加认证、TLS 和访问隔离；VPS 环境也需要 MuJoCo 支持的离屏渲染环境。
+若需让可信局域网内其他设备访问，用 `--host 0.0.0.0` 监听所有网卡，启动日志会列出本机当前全部可用地址，客户端访问 `http://<该地址>:8765/`。服务**没有身份认证或 TLS**，不要暴露到公网或不可信网络；访问者可启动和停止仿真任务、读取遥测。部署到 VPS 前须另加认证、TLS 和访问隔离；VPS 环境也需要 MuJoCo 支持的离屏渲染环境。
+
+公司 Wi-Fi 是动态 IP：**本机地址变了**用新地址访问即可；**树莓派地址变了**时，`--robot-host` 可以给一组候选（逗号分隔），适配器按顺序尝试并记住成功的一个，例如 `--robot-host 10.12.94.245,raspberrypi.local`。`raspberrypi.local` 依赖 mDNS：树莓派侧 avahi 已在运行，Linux/macOS 通常可直接解析，本机 Windows 目前解析不了，所以最稳妥的仍是让 IT 给树莓派做 DHCP 保留，或现场用 `mstsc` / `ssh` 查到当前地址后再填。**同一台机器人只运行一个轮询服务**。 [遥测源码](viewpoint_sim/telemetry.py)
 
 ### 命令行采集和回放
 
@@ -68,7 +70,7 @@ MUJOCO_GL=egl .venv/bin/python -m viewpoint_sim replay \
 
 ### 场景和模型
 
-- [默认场景](configs/default.json) 使用顶部开放的烤箱工位。三层采样高度相对盘面为 261、360、420 mm，每层目标 4 个视点。原始分辨率为 640×360，默认使用位置伺服，裁剪关闭。
+- [默认场景](configs/default.json) 使用顶部开放的烤箱工位。三层采样高度相对盘面为 300、360、420 mm，每层目标 4 个视点。这个高度是仿真工位 B 系里相机光心到盘面的距离，不是到标定板的距离；640×360 真实内参下，261 mm 时食材 ROI 整盒入画的概率只有 18%，300 mm 起为 100%。原始分辨率为 640×360，默认使用位置伺服，裁剪关闭。
 - 仿真 JSON 中的长度按米填写，角度按字段后缀使用弧度或度。可用 `"extends": "default"` 编写覆盖配置。对象逐字段合并，数组整体替换。每次采集会保存展开后的配置。
 - 使用 `view` 可以查看模型和操作关节。也可以按当前配置导出带相对网格路径的 MJCF。
 

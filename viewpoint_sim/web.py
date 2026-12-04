@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import queue
 import secrets
+import socket
 import threading
 from time import monotonic
 from urllib.parse import urlsplit
@@ -315,6 +316,15 @@ class Handler(BaseHTTPRequestHandler):
             self.json_response(400, {"error": str(error)})
 
 
+def _local_addresses():
+    """Every non-loopback IPv4 address this host currently has."""
+    try:
+        infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+    except OSError:
+        return []
+    return sorted({info[4][0] for info in infos if not info[4][0].startswith("127.")})
+
+
 def serve(*, config=None, host="127.0.0.1", port=8765, speed=4.0, robot_host=None):
     if not 1 <= port <= 65535:
         raise ValueError("Port must be between 1 and 65535")
@@ -327,8 +337,17 @@ def serve(*, config=None, host="127.0.0.1", port=8765, speed=4.0, robot_host=Non
         source = RoboFlowTelemetry(robot_host) if robot_host else None
         server.twin = LiveTwin(server.simulation.config, source)
         print(f"Simulation browser service: http://{host}:{port}", flush=True)
+        if host in ("0.0.0.0", "::"):
+            addresses = _local_addresses()
+            for address in addresses:
+                print(f"  reachable at http://{address}:{port}/", flush=True)
+            if not addresses:
+                print("  no non-loopback IPv4 address found", flush=True)
         if host not in ("127.0.0.1", "localhost", "::1"):
             print("LAN access enabled: only use this unauthenticated service on a trusted network.", flush=True)
+        if robot_host:
+            print(f"Read-only telemetry host candidates: {robot_host}", flush=True)
+            print("Only one polling service per robot; each service holds one connection.", flush=True)
         server.serve_forever()
     finally:
         server.server_close()

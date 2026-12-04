@@ -243,6 +243,19 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(retry_delay(1.0, 20, cap=30.0), 30.0)
         self.assertEqual(retry_delay(2.0, 0), 2.0)
 
+    def test_host_candidates_are_tried_in_order(self):
+        healthy = mock.MagicMock()
+        healthy.recv.side_effect = [b"state_check:1", b"check_running:0",
+                                    b"get_angles:[1,2,3,4,5,6]",
+                                    b"get_coords:[100,200,300,180,0,90]"]
+        with mock.patch("viewpoint_sim.telemetry.socket.create_connection",
+                        side_effect=[OSError("unreachable"), healthy]) as connect:
+            source = RoboFlowTelemetry("10.0.0.9, raspberrypi.local")
+            self.assertEqual(source.hosts, ["10.0.0.9", "raspberrypi.local"])
+            source.read()
+        self.assertEqual(source.host, "raspberrypi.local")
+        self.assertEqual(connect.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

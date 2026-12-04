@@ -26,6 +26,8 @@ def main(argv=None):
     web.add_argument('--pi-ssh',help='SSH alias of the Raspberry Pi; enables on-demand real D405 captures')
     web.add_argument('--pi-grab-script',default='/home/pi/realsense_ws/src/pi_grab_color.py',
                      help='Grab script on the Pi, run over SSH when the page requests a real frame')
+    web.add_argument('--real-speed',type=int,default=400,
+                     help='set_angles speed used by the one-click serial acquisition (default 400)')
     run=sub.add_parser('run',help='Generate and capture new views')
     run.add_argument('--config');run.add_argument('--output',default='outputs/my_run')
     mode=run.add_mutually_exclusive_group();mode.add_argument('--gui',action='store_true');mode.add_argument('--headless',action='store_true')
@@ -57,7 +59,7 @@ def main(argv=None):
         if a.command=='web':
             from .web import serve
             return serve(config=a.config, host=a.host, port=a.port, speed=a.speed, robot_host=a.robot_host,
-                         pi_ssh=a.pi_ssh, pi_grab_script=a.pi_grab_script)
+                         pi_ssh=a.pi_ssh, pi_grab_script=a.pi_grab_script, real_speed=a.real_speed)
         if a.command=='replay':replay(a.result,not a.headless,a.gif,a.physics,a.speed,not a.no_controls);return 0
         if a.command=='frames':
             from .calibration import format_frame_report, frame_report

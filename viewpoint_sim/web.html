@@ -97,7 +97,7 @@ async function refresh(){
   $("capture").disabled=state.busy;$("replay").disabled=state.busy||!state.result;$("stop").disabled=!state.busy;
   const rr=state.real_run||{};
   $("realrun").disabled=!!(rr.busy||state.busy);
-  if(rr.status==="running")$("real-run-line").textContent="实机数采执行中 "+(rr.done||0)+"/"+(rr.total||0)+(rr.current?" · "+rr.current:"");
+  if(rr.status==="running")$("real-run-line").textContent="实机数采：规划并逐点执行 "+(rr.done||0)+"/≤"+(rr.total||0)+(rr.current?" · "+rr.current:"")+" · speed "+(rr.speed||"");
   else if(rr.status==="complete")$("real-run-line").textContent="实机数采完成 "+(rr.done||0)+"/"+(rr.total||0);
   else if(rr.status==="failed")$("real-run-line").textContent="实机数采失败并已停止："+(rr.message||"");
   else if(rr.status==="unavailable")$("real-run-line").textContent="实机数采未启用（需要 --pi-ssh 与 --robot-host）。";

@@ -202,19 +202,37 @@ class Simulation:
                             with self.lock:
                                 self.camera_image = None
                                 self.state["status"] = "Capturing"
-                            summary = run(world, folder, poll=self.poll,
-                                          on_capture=lambda record, rgb: self._preview(record["id"], rgb))
+                            interleaved = bool(real and self.real is not None)
+                            if real and self.real is None:
+                                raise ValueError("Real acquisition is not configured")
+                            if interleaved:
+                                sampling = self.config["sampling"]
+                                total = (int(sampling["target_per_height"])
+                                         * len(sampling["heights_above_tray_m"]))
+                                self.real.begin(folder, total)
+                                with self.lock:
+                                    self.state["status"] = "Planning and executing point by point"
+                            try:
+                                summary = run(
+                                    world, folder, poll=self.poll,
+                                    on_capture=lambda record, rgb: self._preview(record["id"], rgb),
+                                    after_view=self.real.execute_view if interleaved else None)
+                            except Exception:
+                                if interleaved:
+                                    try:
+                                        self.real.source.command("task_stop()")
+                                    except Exception:  # noqa: BLE001
+                                        logger.exception("task_stop after a failed real run also failed")
+                                    self.real.state.update(busy=False, status="failed")
+                                raise
+                            if interleaved:
+                                self.real.finish()
                             with self.lock:
                                 self.state["result"] = str(folder)
                                 self.state["status"] = (
                                     f"Capture {'complete' if summary['complete'] else 'below target'}: "
                                     f"{summary['accepted_total']} views")
-                            if real:
-                                if self.real is None:
-                                    raise ValueError("Real acquisition is not configured")
-                                with self.lock:
-                                    self.state["status"] = "Executing the plan on the real robot"
-                                self.real.run(world, folder)
+                            if interleaved:
                                 with self.lock:
                                     self.state["status"] = (
                                         f"Real acquisition complete: {self.real.state['done']} views")
@@ -373,7 +391,8 @@ def _local_addresses():
 
 
 def serve(*, config=None, host="127.0.0.1", port=8765, speed=4.0, robot_host=None,
-          pi_ssh=None, pi_grab_script="/home/pi/realsense_ws/src/pi_grab_color.py"):
+          pi_ssh=None, pi_grab_script="/home/pi/realsense_ws/src/pi_grab_color.py",
+          real_speed=400):
     if not 1 <= port <= 65535:
         raise ValueError("Port must be between 1 and 65535")
     if not math.isfinite(speed) or speed <= 0:
@@ -388,7 +407,7 @@ def serve(*, config=None, host="127.0.0.1", port=8765, speed=4.0, robot_host=Non
             server.real_capture = RealCapture(pi_ssh, pi_grab_script)
         if pi_ssh and robot_host and server.twin.source is not None:
             server.real_runner = RealRunner(server.simulation.config, server.twin.source,
-                                            pi_ssh, pi_grab_script, speed=200)
+                                            pi_ssh, pi_grab_script, speed=real_speed)
             server.simulation.real = server.real_runner
         print(f"Simulation browser service: http://{host}:{port}", flush=True)
         if host in ("0.0.0.0", "::"):

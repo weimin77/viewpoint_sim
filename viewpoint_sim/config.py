@@ -23,6 +23,11 @@ _DEFAULTS = {
         "urdf": "assets/mycobot_pro_630/mycobot_pro_630.urdf",
         "srdf": "assets/mycobot_pro_630/mycobot.srdf",
         "flange_link": "link6",
+        "joint_mapping": {
+            "signs": [1, 1, 1, 1, 1, 1],
+            "offsets_deg": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            "verified": False,
+        },
         "tool": {
             "T_flange_tcp_mm": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
             "verified": False,
@@ -152,6 +157,14 @@ def validate_config(cfg):
     cfg = _expand_config(cfg)
     if cfg['units']!='m_rad' or cfg['engine']!='mujoco' or cfg['robot']['model']!='myCobot Pro 630':
         raise ValueError('Expected MuJoCo / myCobot Pro 630, lengths in meters and angles in radians')
+    mapping = cfg['robot']['joint_mapping']
+    signs = np.asarray(mapping.get('signs'), dtype=float)
+    offsets = np.asarray(mapping.get('offsets_deg'), dtype=float)
+    if (signs.shape != (6,) or not np.isin(signs, (-1.0, 1.0)).all()
+            or offsets.shape != (6,) or not np.isfinite(offsets).all()
+            or type(mapping.get('verified')) is not bool):
+        raise ValueError('robot.joint_mapping needs six +/-1 signs, six finite offsets in degrees, '
+                         'and a boolean verified flag')
     cam=cfg['camera']
     if cam['rgb']!=cam['depth'] or not np.allclose(cam['T_CD'],np.eye(4)):
         raise ValueError('This version requires aligned RGB/Depth with equal intrinsics and T_CD=I')
@@ -175,6 +188,21 @@ def validate_config(cfg):
         p=np.array(f['position_B_m'])
         if np.any(p-half<lo-1e-6) or np.any(p+half>hi+1e-6):raise ValueError(f"Food {f['name']} is outside the ROI")
     return cfg
+
+
+def joint_mapping(cfg):
+    """Return ``(signs, offsets_deg)`` for the controller to URDF joint mapping."""
+    mapping = cfg['robot']['joint_mapping']
+    return np.asarray(mapping['signs'], dtype=float), np.asarray(mapping['offsets_deg'], dtype=float)
+
+
+def apply_joint_mapping(cfg, joints_deg):
+    """Convert six controller joint angles (deg) to URDF joint angles (deg)."""
+    signs, offsets = joint_mapping(cfg)
+    values = np.asarray(joints_deg, dtype=float)
+    if values.shape != (6,) or not np.isfinite(values).all():
+        raise ValueError('Expected six finite controller joint angles in degrees')
+    return signs * values + offsets
 
 
 def mount_transform(cfg):

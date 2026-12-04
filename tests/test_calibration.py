@@ -141,22 +141,40 @@ class EulerTests(unittest.TestCase):
 
 
 class DefaultConfigTests(unittest.TestCase):
-    def test_default_config_binds_the_640x360_calibration(self):
+    def test_default_config_binds_the_measured_flange_camera(self):
         cfg = load_config()
         camera = cfg["camera"]
-        self.assertEqual(camera["mount_source"], "hand_eye")
-        self.assertEqual(camera["hand_eye"]["resolution"], "640x360")
+        self.assertEqual(camera["mount_source"], "T_FC")
         self.assertEqual(camera["rgb"]["width"], 640)
         self.assertEqual(camera["rgb"]["height"], 360)
         self.assertAlmostEqual(camera["rgb"]["fx"], 327.52133178710938)
         self.assertAlmostEqual(camera["rgb"]["cy"], 183.80570983886719)
-        report = camera["hand_eye_report"]
-        self.assertTrue(report["projected"])
-        self.assertTrue(report["composed_metrics"]["rigid"])
-        self.assertFalse(report["hand_eye_verified"])
-        self.assertFalse(report["tool_verified"])
-        np.testing.assert_allclose(mount_transform(cfg)[:3, 3],
-                                   np.array(H_640)[:3, 3] / 1000, atol=1e-12)
+        mount = mount_transform(cfg)
+        # 2026-12-04 calibrateHandEye result: optical centre 37.1 mm out along
+        # the tool axis, camera axis is link6 +X.
+        np.testing.assert_allclose(mount[:3, 3] * 1000, [37.125902, 5.352761, 5.988325], atol=1e-6)
+        np.testing.assert_allclose(np.abs(mount[:3, 2]), [1.0, 0.0, 0.0], atol=0.02)
+        self.assertTrue(rigid_metrics(mount)["rigid"])
+
+    def test_default_joint_mapping_is_verified(self):
+        cfg = load_config()
+        mapping = cfg["robot"]["joint_mapping"]
+        self.assertTrue(mapping["verified"])
+        self.assertEqual(mapping["signs"], [1, 1, 1, 1, 1, -1])
+        self.assertEqual(mapping["offsets_deg"], [0.0, 90.0, 0.0, 90.0, 0.0, 0.0])
+        from viewpoint_sim.config import apply_joint_mapping
+        np.testing.assert_allclose(apply_joint_mapping(cfg, [-4.0, -94.6, 99.7, -102.1, -91.3, -0.4]),
+                                   [-4.0, -4.6, 99.7, -12.1, -91.3, 0.4], atol=1e-9)
+
+    def test_bad_joint_mapping_is_rejected(self):
+        raw = json.loads((ROOT / "configs/default.json").read_text(encoding="utf-8"))
+        raw["robot"]["joint_mapping"]["signs"] = [1, 1, 0, 1, 1, 1]
+        with self.assertRaisesRegex(ValueError, "joint_mapping"):
+            validate_config(raw)
+        raw = json.loads((ROOT / "configs/default.json").read_text(encoding="utf-8"))
+        raw["robot"]["joint_mapping"]["verified"] = "yes"
+        with self.assertRaisesRegex(ValueError, "joint_mapping"):
+            validate_config(raw)
 
     def test_expanded_config_is_json_round_trippable(self):
         cfg = load_config()
@@ -165,7 +183,7 @@ class DefaultConfigTests(unittest.TestCase):
 
     def test_legacy_translation_mount_still_loads(self):
         raw = json.loads((ROOT / "configs/default.json").read_text(encoding="utf-8"))
-        raw["camera"].pop("hand_eye")
+        raw["camera"].pop("T_FC")
         raw["camera"]["mount"] = {"translation_F_m": [0.075, 0, 0],
                                   "rpy_FC_rad": [0, math.pi / 2, 0]}
         cfg = validate_config(raw)
@@ -176,7 +194,6 @@ class DefaultConfigTests(unittest.TestCase):
 
     def test_non_rigid_T_FC_is_rejected(self):
         raw = json.loads((ROOT / "configs/default.json").read_text(encoding="utf-8"))
-        raw["camera"].pop("hand_eye")
         raw["camera"]["T_FC"] = H_848
         with self.assertRaisesRegex(CalibrationError, "camera.T_FC"):
             validate_config(raw)
@@ -190,14 +207,7 @@ class DefaultConfigTests(unittest.TestCase):
         expected = kin.fk(np.array(cfg["robot"]["home_q_rad"])) @ mount_transform(cfg)
         np.testing.assert_allclose(np.array(report["pose"]["T_BC_m"]), expected, atol=1e-12)
         self.assertEqual(report["intrinsics"]["width"], 640)
-
-    def test_controller_camera_position_uses_hand_eye_only(self):
-        report = frame_report(controller_tcp=[0, 0, 0, 0, 0, 0])
-        # With the TCP at the controller base origin the camera sits at H's
-        # translation, expressed in controller-base millimetres.
-        np.testing.assert_allclose(report["controller"]["camera_position_base_mm"],
-                                   np.array(H_640)[:3, 3], atol=1e-6)
-        self.assertIn("diagnostic_offset_mm", report)
+        self.assertEqual(report["camera_mount_source"], "T_FC")
 
 
 if __name__ == "__main__":

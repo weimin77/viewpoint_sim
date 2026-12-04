@@ -138,13 +138,17 @@ class LiveTwin:
         self.config, self.source = config, source
         self.interval, self.stale_after = interval, stale_after
         self.max_backoff = max_backoff
+        mapping = ((config or {}).get("robot") or {}).get("joint_mapping") or {}
+        self.signs = np.asarray(mapping.get("signs", [1.0] * 6), dtype=float)
+        self.offsets = np.asarray(mapping.get("offsets_deg", [0.0] * 6), dtype=float)
+        self.mapping_status = "verified" if mapping.get("verified") is True else "unverified"
         self.lock = threading.Lock()
         self.stop_event = threading.Event()
         self.camera_event = threading.Event()
         self.state = {"status": "offline" if source is None else "connecting",
                       "message": "No robot configured" if source is None else "Waiting for feedback",
                       "joints_deg": None, "tcp_pose": None, "enabled": None, "moving": None,
-                      "received_unix_s": None, "mapping": "unverified",
+                      "received_unix_s": None, "mapping": self.mapping_status,
                       "source": "roboflow" if source is not None else "none"}
         self.last_received = None
         self.frame = None
@@ -213,7 +217,8 @@ class LiveTwin:
                         if monotonic() >= next_read:
                             try:
                                 sample = self.source.read()
-                                world.set_q(np.radians(sample["joints_deg"]))
+                                world.set_q(np.radians(self.signs * np.asarray(sample["joints_deg"])
+                                                       + self.offsets))
                                 has_sample = True
                                 failures = 0
                                 delay = self.interval

@@ -46,11 +46,11 @@
       <aside class="card comparison" aria-label="仿真与实机数据对比">
         <h3>STATE COMPARISON / 数据对比</h3>
         <section class="metric"><h4>仿真预演</h4><div class="small">法兰 · 工位 B / mm</div><div id="flange" class="numbers">—</div><div class="small">仿真关节 / deg</div><div id="joints" class="numbers">—</div></section>
-        <section class="metric"><h4>实机遥测</h4><div class="small">实机关节 / deg</div><div id="live-joints" class="numbers">—</div><div class="small">控制器 TCP · 基座系 XYZ / mm</div><div id="live-tcp-xyz" class="numbers">—</div><div class="small">TCP RX RY RZ / deg</div><div id="live-tcp-rpy" class="numbers">—</div><div class="small" id="live-detail">未配置实机遥测。</div><div class="small warn">关节与 TCP 依次读取，非同步；映射未验收，相机外观为示意。不用于实机安全判断。</div></section>
+        <section class="metric"><h4>实机遥测</h4><div class="small">实机关节 / deg</div><div id="live-joints" class="numbers">—</div><div class="small">控制器 TCP · 基座系 XYZ / mm</div><div id="live-tcp-xyz" class="numbers">—</div><div class="small">TCP RX RY RZ / deg</div><div id="live-tcp-rpy" class="numbers">—</div><div class="small" id="live-detail">未配置实机遥测。</div><div class="small warn">关节与 TCP 依次读取，非同步；关节映射状态见右侧标记。不用于实机安全判断。</div></section>
         <section class="capture-preview"><h3>CAPTURE PREVIEW / 仿真采集</h3><img id="camera" class="thumb" alt="仿真相机采集" hidden><div id="camera-label" class="small">运行仿真采集后显示图像。</div><div class="small result-path" id="result-line">结果：<span id="result">—</span></div></section>
       </aside>
       <section class="card view-card"><div class="card-head"><div><div class="title">实机动态跟随</div><div class="subtitle">LIVE TELEMETRY / READ-ONLY</div></div><span class="tag warning" id="live-badge">OFFLINE</span></div>
-        <div class="screen"><img id="live" draggable="false" alt="实机反馈仿真空间"><div class="empty" id="live-empty"><div>等待实机关节反馈<br><small>仅在启用只读遥测后显示</small></div></div><span class="overlay">JOINT MAPPING UNVERIFIED</span></div>
+        <div class="screen"><img id="live" draggable="false" alt="实机反馈仿真空间"><div class="empty" id="live-empty"><div>等待实机关节反馈<br><small>仅在启用只读遥测后显示</small></div></div><span class="overlay" id="live-overlay">JOINT MAPPING</span></div>
         <div class="card-foot"><span class="hint">左键旋转 / 右键平移 / 滚轮缩放</span><span class="view-controls"><button data-view="live" data-preset="home">默认</button><button data-view="live" data-preset="top">俯视</button><button data-view="live" data-preset="front">正视</button></span><strong id="live-state">未配置</strong></div>
       </section>
     </div>
@@ -80,6 +80,7 @@ async function refresh(){
   if(!state.view)lastView=null;
   $("live-badge").textContent=live.status.toUpperCase();$("live-badge").className="tag"+(live.status==="live"?"":" warning");
   $("live-state").textContent=live.message;$("live-joints").textContent=live.joints_deg?live.joints_deg.map(x=>Number(x).toFixed(2)).join("  /  "):"—";
+  $("live-overlay").textContent="JOINT MAPPING "+(live.mapping==="verified"?"VERIFIED":"UNVERIFIED");
   $("live-tcp-xyz").textContent=live.tcp_pose?live.tcp_pose.slice(0,3).map(x=>Number(x).toFixed(2)).join("  /  "):"—";
   $("live-tcp-rpy").textContent=live.tcp_pose?live.tcp_pose.slice(3).map(x=>Number(x).toFixed(2)).join("  /  "):"—";
   $("live-detail").textContent=live.age_s===null?live.message:`${live.message} · 更新于 ${live.age_s.toFixed(2)} 秒前${live.moving===null?"":live.moving?" · 运动中":" · 静止"}`;

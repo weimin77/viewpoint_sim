@@ -81,16 +81,21 @@ MUJOCO_GL=egl .venv/bin/python -m viewpoint_sim replay \
 
 ### 相机标定绑定
 
-[默认配置](configs/default.json) 把归档的 **640×360** 手眼结果绑定到模型：`camera.hand_eye` 保存 `H = T_TCP<-camera`（毫米），`robot.tool` 保存法兰到控制器 TCP 的 `F`（暂为单位阵），模型用 `T_FC = F @ H` 摆放光心，内参取归档的 640×360 值。`rigid_policy: "project"` 把 H 投影到最近的正交旋转并记录约 `8.3e-7` 的修正量，归档文件本身不改动。
+[默认配置](configs/default.json) 直接使用 **2026-12-04 实测的法兰→相机矩阵** `camera.T_FC`（米，内参 640×360）。这次标定不再依赖控制器姿态：用 12 个静止位姿、URDF 正运动学算出的法兰位姿和棋盘角点做 `cv2.calibrateHandEye`，棋盘在基座系的一致性 **0.218 mm / 0.049°**，重投影 0.23 px，奇偶分割互检 1.4 mm / 0.44°。
+
+```text
+T_FC 平移 (37.13, 5.35, 5.99) mm；相机光轴 = link6 的 +X（工具轴）
+```
+
+关节映射同样写进配置：`robot.joint_mapping` 用 `q_urdf = signs * q_controller + offsets_deg`，本次识别为 `[1,1,1,1,1,-1]`（J6 反向）与 `[0,90,0,90,0,0]` 度。J2/J4 的 90° 零位由 12 个位姿的位置残差 0.02 mm 确定；J6 符号只影响姿态、不影响末端位置，由相机图像比对确定。`verified: true` 后，网页右侧的标记会从 `UNVERIFIED` 变为 `VERIFIED`。
 
 查看当前标定链，不连接实机：
 
 ```powershell
 .\.venv\Scripts\python.exe -m viewpoint_sim frames
-.\.venv\Scripts\python.exe -m viewpoint_sim frames --joints -3.09 -82.93 83.66 -90.89 -92.70 -2.75 --controller-tcp 398.26 64.16 415.86 179.98 2.70 89.66
 ```
 
-`frames` 打印 H、F、`T_FC`、各自的刚体校验和模型光心位置；同时给出控制器 TCP 时，还会按 H 反算相机在控制器底系的位置，并给出与模型位置的差值。这个差值只是诊断量：`robot.tool`、`robot.base` 和关节映射都还没有验收。实机规划配置 [config.json](real_viewpoint_planning/viewpoint_planning/config.json) 已同步为同一档 640×360 参数。
+`frames` 打印 `T_FC`、刚体校验、模型光心位置和 `robot.base` 的声明状态。控制器姿态输出与 URDF 法兰姿态在宽工作空间内不一致（相对旋转角可差数十度），这条通道目前只用于记录，不参与几何；相机安装以实测 `T_FC` 为准。实机规划配置 [config.json](real_viewpoint_planning/viewpoint_planning/config.json) 仍是归档 640×360 口径，待换成同一实测矩阵。
 
 ## 2. 实机工作站
 

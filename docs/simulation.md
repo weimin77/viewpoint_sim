@@ -29,7 +29,7 @@
 
 双视图使用正方形渲染画面并铺满面板；面板比例不同时边缘会被裁切，可滚轮缩小或旋转视角查看。中间采集预览按原图比例占满栏宽，窄屏或矮屏改为纵向滚动布局。
 
-浏览器中的 D405 外观和转接板由 `camera.hand_eye` 推出的安装矩阵摆放，属于展示用几何（geomgroup 4、无碰撞）；碰撞外壳按同一安装矩阵生成，实机支架尺寸仍未经测量。相机光心、内参与 `T_FC` 现在来自归档的 640×360 标定，不再是示例安装参数。`robot.tool`（法兰到控制器 TCP）和 `robot.base`（模型底到控制器底）仍是未验证的声明值，关节映射也未验收，因此不能直接作为实机安全依据。 [标定绑定源码](../viewpoint_sim/calibration.py)、[帧命令](#cli-py--子命令分发)
+浏览器中的 D405 外观和转接板由 `camera.T_FC` 摆放，属于展示用几何（geomgroup 4、无碰撞）；碰撞外壳按同一安装矩阵生成，实机支架尺寸仍未经测量。`camera.T_FC` 是 2026-12-04 的实测结果：12 个静止位姿、URDF 正运动学法兰位姿和棋盘角点做 `calibrateHandEye`，棋盘在基座系一致性 0.218 mm / 0.049°。关节映射写在 `robot.joint_mapping`（`q_urdf = signs * q_controller + offsets_deg`），已验收。`robot.tool` 和 `robot.base` 仍是声明值。控制器的姿态输出与 URDF 法兰姿态在宽工作空间内不一致，这条通道只记录、不参与几何。 [标定绑定源码](../viewpoint_sim/calibration.py)、[帧命令](#cli-py--子命令分发)
 
 ### `config.py` — 场景加载、默认项与校验
 
@@ -39,8 +39,8 @@
 
 | 写法 | 含义 |
 | --- | --- |
+| `camera.T_FC`（默认） | 实测米制法兰到相机矩阵，要求严格刚体；2026-12-04 用 FK 位姿 + 棋盘标定得到。 |
 | `camera.hand_eye` + `robot.tool` | 归档手眼结果 `T_TCP<-camera`（毫米）与法兰到控制器 TCP 的 `F`；模型用 `T_FC = F @ H`。`rigid_policy` 取 `report`、`project` 或 `reject`。 |
-| `camera.T_FC` | 直接给出米制法兰到相机矩阵，要求严格刚体。 |
 | `camera.mount` | 旧的 `translation_F_m` 和 `rpy_FC_rad` 写法，保留给旧结果目录回放。 |
 
 加载时会把解析结果写回 `camera.mount_matrix_m`、`camera.mount_source` 和 `camera.hand_eye_report`，并随 `config.json` 与采集记录一起保存，便于追溯当次图像用的是哪个安装矩阵。`rigid_policy: "project"` 会把非精确正交的旋转投影到最近的正交矩阵并记录修正量，归档文件本身不被修改。`robot.base` 只做声明和报告，在关节映射验收前不参与几何。`jitter_and_crop.json` 是小型覆盖配置，改为单个 330 mm 层、两张目标、8 mm 最大 Z 扰动以及 Tray ROI 裁剪。 [加载源码](../viewpoint_sim/config.py)、[默认配置](../configs/default.json)、[裁剪示例](../configs/jitter_and_crop.json)、[打包标记](../configs/__init__.py)

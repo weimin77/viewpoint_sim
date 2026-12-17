@@ -1,0 +1,282 @@
+"""Segment raised objects in a native D405 capture and project them to RGB."""
+import argparse
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+
+DEFAULT_CONFIG = Path(__file__).with_name("config.json")
+
+
+def load_config(path=DEFAULT_CONFIG):
+    config = json.loads(Path(path).read_text(encoding="utf-8"))
+    settings = config["segmentation"]
+    lo, hi = settings["depth_range_mm"]
+    if not 0 < lo < hi or config["streams"]["depth"]["depth_scale_m"] <= 0:
+        raise ValueError("请检查 depth_range_mm 和 depth_scale_m")
+    return config
+
+
+def fit_plane(points):
+    """Return unit normal and positive offset in mm for the dominant support."""
+    if len(points) < 100:
+        raise ValueError("有效深度点不足，无法拟合支撑平面")
+    rng = np.random.default_rng(3)
+    samples = points[rng.integers(len(points), size=(600, 3))]
+    normals = np.cross(samples[:, 1] - samples[:, 0], samples[:, 2] - samples[:, 0])
+    lengths = np.linalg.norm(normals, axis=1)
+    normals /= np.maximum(lengths[:, None], 1e-9)
+    offsets = (samples[:, 0] * normals).sum(axis=1)
+    valid = (lengths > 1e-6) & (np.abs(normals[:, 2]) > 0.6)
+    if not valid.any():
+        raise ValueError("未找到朝向相机的支撑平面")
+    normals, offsets = normals[valid], offsets[valid]
+    subset = points[::max(1, len(points) // 4000)]
+    votes = (np.abs(subset @ normals.T - offsets) < 6).sum(axis=0)
+    best = votes.argmax()
+    normal, offset = normals[best], offsets[best]
+    for _ in range(4):
+        inliers = points[np.abs(points @ normal - offset) < 7]
+        if len(inliers) < 0.2 * len(points):
+            raise ValueError("平面内点不足，请检查深度范围和桌面可见面积")
+        center = inliers.mean(axis=0)
+        delta = inliers - center
+        normal = np.linalg.eigh(delta.T @ delta)[1][:, 0]
+        offset = center @ normal
+    return normal * np.sign(offset), abs(offset)
+
+
+def segment_depth(raw, camera, height_mm=None, min_area_mm2=None, *, settings=None):
+    if settings is None:
+        settings = load_config()["segmentation"]
+    if height_mm is None:
+        height_mm = settings["height_mm"]
+    if min_area_mm2 is None:
+        min_area_mm2 = settings["min_area_mm2"]
+    if height_mm <= 0 or not np.isfinite(min_area_mm2) or min_area_mm2 <= 0:
+        raise ValueError("高度阈值和最小面积必须为正数")
+    if raw.dtype != np.uint16 or raw.shape != (camera["height"], camera["width"]):
+        raise ValueError("需要与深度内参匹配的原始 uint16 深度图")
+    if np.any(camera.get("coeffs", [])):
+        raise ValueError("仅支持已校正的深度流")
+    z = raw.astype(float) * (1000 * camera["depth_scale_m"])
+    y, x = np.indices(z.shape)
+    xyz = np.stack(((x - camera["ppx"]) * z / camera["fx"],
+                    (y - camera["ppy"]) * z / camera["fy"], z), axis=-1)
+    lo, hi = settings["depth_range_mm"]
+    valid = (raw != 65535) & (z >= lo) & (z <= hi)
+    h, w = z.shape
+    central = ((abs(x - w / 2) < w / 3)
+               & (abs(y - h / 2) < h * 0.45))
+    normal, offset = fit_plane(xyz[central & valid])
+    height = offset - xyz @ normal
+    mask = (valid & (height >= height_mm)).astype(np.uint8)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+    count, labels = cv2.connectedComponents(mask)
+    # Local projected area parallel to the image plane, with z in millimetres.
+    pixel_mm2 = z**2 / (camera["fx"] * camera["fy"])
+    areas_mm2 = np.bincount(labels.ravel(), weights=pixel_mm2.ravel(), minlength=count)
+    keep = np.flatnonzero(areas_mm2[1:] >= min_area_mm2) + 1
+    lookup = np.zeros(count, np.uint16)
+    lookup[keep] = np.arange(1, len(keep) + 1)
+    return lookup[labels], xyz
+
+
+def color_pixels(points_mm, capture):
+    """Project row vectors using the SDK column-major rotation in the calibration."""
+    ext = capture["depth_to_color"]
+    c = capture["streams"]["color"]
+    points = points_mm @ np.asarray(ext["rotation"]) + 1000 * np.asarray(ext["translation_m"])
+    x, y, z = points.T
+    x, y = x / np.maximum(z, 1e-9), y / np.maximum(z, 1e-9)
+    if np.any(c["coeffs"]):
+        if c["model"].split(".")[-1] != "inverse_brown_conrady":
+            raise ValueError("不支持该彩色相机畸变模型")
+        # Match rs2_project_point_to_pixel for D405 model 2.
+        k1, k2, p1, p2, k3 = c["coeffs"]
+        r2 = x*x + y*y
+        radial = 1 + r2 * (k1 + r2 * (k2 + r2 * k3))
+        x, y = x * radial, y * radial
+        x, y = (x + 2*p1*x*y + p2*(r2 + 2*x*x),
+                y + 2*p2*x*y + p1*(r2 + 2*y*y))
+    return x * c["fx"] + c["ppx"], y * c["fy"] + c["ppy"], z
+
+
+def project_labels(labels, xyz, capture):
+    c = capture["streams"]["color"]
+    result = np.zeros((c["height"], c["width"]), np.uint16)
+    settings = capture.get("segmentation") or load_config()["segmentation"]
+    lo, hi = settings["depth_range_mm"]
+    valid = (xyz[..., 2] >= lo) & (xyz[..., 2] <= hi)
+    u, v, z = color_pixels(xyz[valid], capture)
+    u, v = np.rint(u).astype(int), np.rint(v).astype(int)
+    inside = (z > 0) & (u >= 0) & (u < c["width"]) & (v >= 0) & (v < c["height"])
+    # Keep the nearest surface, including background, for each RGB pixel.
+    indices = np.flatnonzero(inside)
+    order = indices[np.argsort(z[inside])]
+    pixels, first = np.unique(v[order] * c["width"] + u[order], return_index=True)
+    result.flat[pixels] = labels[valid][order[first]]
+    # Forward projection can skip a row or column when focal lengths differ.
+    # Only fill gaps with no depth sample, never overwrite observed background.
+    missing = np.ones(result.shape, bool)
+    missing.flat[pixels] = False
+    kernel = np.ones((3, 3), np.uint8)
+    closed = cv2.morphologyEx(result, cv2.MORPH_CLOSE, kernel,
+                              borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    result[missing] = closed[missing]
+    return result
+
+
+def refine(bgr, projected):
+    """Grow each projected core with local GrabCut in chroma and brightness."""
+    pad = 75
+    kernel = np.ones((3, 3), np.uint8)
+    b, g, r = cv2.split(bgr.astype(np.float32))
+    red_blue = 3 * (r-b)
+    green_blue = 1000 * (g-b) / (g + 10)
+    features = np.stack((128 + red_blue, 128 + green_blue, g), axis=-1)
+    features = np.clip(features, 0, 255).astype(np.uint8)
+    result = np.zeros_like(projected)
+    best = np.full(projected.shape, np.inf)
+    for label in np.unique(projected[projected > 0]):
+        mask = (projected == label).astype(np.uint8)
+        x, y, w, h = cv2.boundingRect(mask)
+        roi = np.s_[max(0, y-pad):y+h+pad, max(0, x-pad):x+w+pad]
+        mask = cv2.morphologyEx(mask[roi], cv2.MORPH_CLOSE, kernel)
+        inner = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
+        outer = cv2.distanceTransform(1-mask, cv2.DIST_L2, 5)
+        seed = np.where(outer < 60, cv2.GC_PR_BGD, cv2.GC_BGD).astype(np.uint8)
+        seed[inner > inner.max() * 0.5] = cv2.GC_PR_FGD
+        core = inner > inner.max() * 0.65
+        seed[core] = cv2.GC_FGD
+        candidate = mask > 0
+        if core.sum() >= 5 and (seed == cv2.GC_BGD).sum() >= 5:
+            cv2.setRNGSeed(42)
+            cv2.grabCut(features[roi], seed, None, None, None, 4, cv2.GC_INIT_WITH_MASK)
+            _, parts = cv2.connectedComponents(seed % 2)
+            candidate = parts == np.bincount(parts[core]).argmax()
+        distance = outer - inner
+        take = candidate & (distance < best[roi])
+        best[roi][take] = distance[take]
+        result[roi][take] = label
+    return result
+
+
+@dataclass
+class SegmentationResult:
+    """Binary masks are uint8 (0/255). Instance labels are uint16 (0 = background)."""
+
+    depth_labels: np.ndarray
+    rgb_labels: np.ndarray
+    refined_labels: np.ndarray
+
+    @property
+    def depth_mask(self):
+        return (self.depth_labels > 0).astype(np.uint8) * 255
+
+    @property
+    def rgb_mask(self):
+        return (self.rgb_labels > 0).astype(np.uint8) * 255
+
+    @property
+    def refined_mask(self):
+        return (self.refined_labels > 0).astype(np.uint8) * 255
+
+
+def segment_food(depth: np.ndarray, rgb: np.ndarray, *, color_order="RGB",
+                 config=DEFAULT_CONFIG, height_mm=None, min_area_mm2=None) -> SegmentationResult:
+    """Segment a synchronized pair of raw Z16 and RGB8 arrays without saving files.
+
+    min_area_mm2 filters depth components by projected area before RGB refinement.
+    Use color_order="BGR" for OpenCV or a BGR8 camera stream. For repeated
+    frames, config can be a dictionary returned by load_config().
+    """
+    capture = config if isinstance(config, dict) else load_config(config)
+    if not isinstance(depth, np.ndarray) or not isinstance(rgb, np.ndarray):
+        raise TypeError("depth 和 rgb 必须是 NumPy 图像数组")
+    c = capture["streams"]["color"]
+    if rgb.dtype != np.uint8 or rgb.shape != (c["height"], c["width"], 3):
+        raise ValueError("需要与彩色内参匹配的三通道 uint8 图像")
+    if color_order not in ("RGB", "BGR"):
+        raise ValueError("color_order 必须是 RGB 或 BGR")
+    labels, xyz = segment_depth(depth, capture["streams"]["depth"], height_mm, min_area_mm2,
+                                settings=capture["segmentation"])
+    projected = project_labels(labels, xyz, capture)
+    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR) if color_order == "RGB" else rgb
+    return SegmentationResult(labels, projected, refine(bgr, projected))
+
+
+def find_pair(folder):
+    pairs = []
+    for depth in sorted(folder.glob("depth*.png")):
+        if depth.stem in ("depth", "depth_z16"):
+            rgb = folder / "rgb.png"
+        elif depth.stem.startswith("depth_") and not depth.stem.startswith("depth_aligned"):
+            rgb = folder / ("rgb_" + depth.name[len("depth_"):])
+        else:
+            continue
+        if rgb.is_file():
+            pairs.append((depth, rgb))
+    if not pairs:
+        raise FileNotFoundError(f"{folder} 中未找到配对的原始深度图和 RGB 图")
+    if len(pairs) > 1:
+        raise ValueError("发现多组图像，请用 --depth 和 --rgb 指定一组")
+    return pairs[0]
+
+
+def run(folder, output, height_mm=None, min_area_mm2=None, *, config=DEFAULT_CONFIG,
+        depth=None, rgb=None):
+    if (depth is None) != (rgb is None):
+        raise ValueError("--depth 和 --rgb 需要同时指定")
+    if depth is None:
+        depth, rgb = find_pair(Path(folder))
+    raw = cv2.imread(str(depth), cv2.IMREAD_UNCHANGED)
+    color = cv2.imread(str(rgb), cv2.IMREAD_COLOR)
+    if raw is None or color is None:
+        raise FileNotFoundError(f"无法读取图像 {depth} 或 {rgb}")
+    result = segment_food(raw, color, color_order="BGR", config=config,
+                          height_mm=height_mm, min_area_mm2=min_area_mm2)
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+
+    def save(name, image):
+        path = output / f"{name}.png"
+        if not cv2.imwrite(str(path), image):
+            raise OSError(path)
+
+    for name, ids, mask in (("depth", result.depth_labels, result.depth_mask),
+                            ("rgb", result.rgb_labels, result.rgb_mask),
+                            ("refined", result.refined_labels, result.refined_mask)):
+        save(name + "_labels", ids)
+        save(name + "_mask", mask)
+        if name == "depth":
+            continue
+        save(name + "_cutout", np.dstack((color, mask)))
+        overlay = color.copy()
+        for label in np.unique(ids[ids > 0]):
+            region = ids == label
+            tint = [(30, 210, 255), (245, 100, 235), (100, 240, 60)][(int(label)-1) % 3]
+            overlay[region] = color[region] * 0.60 + np.array(tint) * 0.40
+            contours, _ = cv2.findContours(region.astype(np.uint8), cv2.RETR_EXTERNAL,
+                                            cv2.CHAIN_APPROX_SIMPLE)
+            cv2.drawContours(overlay, contours, -1, tint, 1)
+        save(name + "_overlay", overlay)
+    print(f"{Path(depth).name} 深度实例数 {result.depth_labels.max()}，输出目录 {output}")
+
+
+if __name__ == "__main__":
+    here = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path, nargs="?", default=here / "D405")
+    parser.add_argument("--output", type=Path, default=here.parent / "outputs" / "d405_masks")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--depth", type=Path, help="原始 uint16 深度图路径")
+    parser.add_argument("--rgb", type=Path, help="原始彩色图路径")
+    parser.add_argument("--height-mm", type=float)
+    parser.add_argument("--min-area-mm2", type=float, help="最小连通域投影面积（mm²）")
+    args = parser.parse_args()
+    run(**vars(args))

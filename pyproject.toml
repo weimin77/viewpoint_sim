@@ -1,26 +1,122 @@
+#:schema .github/misc/pyproject.schema.json
+
 [build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
+requires = [
+  "setuptools>=68",
+  "tomli>=2.0; python_version < '3.11'",
+]
+build-backend = "build_backend"
+backend-path = [".github/misc"]
 
 [project]
 name = "mujoco-food-viewpoint-sim"
-version = "0.2.0"
-description = "MuJoCo myCobot Pro 630 eye-in-hand constrained viewpoint acquisition"
+version = "0.3.0"
+description = "Viewpoint planning, MuJoCo simulation and Pro 630 RGB-D acquisition"
+readme = "README.md"
 requires-python = ">=3.11,<3.14"
-dependencies = ["mujoco==3.3.7", "numpy>=1.26,<3", "scipy>=1.12,<2", "Pillow>=10,<14"]
+license = "MIT AND Apache-2.0"
+license-files = ["LICENSE", "LICENSE-MIT", "NOTICE"]
+dependencies = ["numpy>=1.26,<3", "scipy>=1.12,<2"]
 
 [project.scripts]
-viewpoint-sim = "viewpoint_sim.cli:main"
+viewpoint = "viewpoint.cli:main"
+viewpoint-sim = "viewpoint.simulation.cli:main"
+pro630-control = "viewpoint.robot.__main__:main"
+pro630-workstation = "viewpoint.robot.desktop:main"
 
-[tool.setuptools]
-packages = ["viewpoint_sim", "viewpoint_sim.assets", "viewpoint_sim.configs", "real_viewpoint_planning.viewpoint_planning"]
+[project.optional-dependencies]
+sim = ["mujoco==3.3.7", "Pillow>=10,<14"]
+robot = ["pymycobot"]
+camera = ["pyrealsense2", "Pillow>=10,<14"]
+vision = ["opencv-python-headless>=4.8,<6", "Pillow>=10,<14"]
+workstation = ["pymycobot", "pyrealsense2", "Pillow>=10,<14", "opencv-python-headless>=4.8,<6", "mujoco==3.3.7"]
+meshes = ["trimesh", "pycollada"]
+dev = ["build>=1.2", "mypy>=1.14", "pytest>=8.3", "pytest-cov>=6.0", "ruff>=0.9", "twine>=6.0"]
+test = ["pytest>=8.3", "pytest-cov>=6.0", "mujoco==3.3.7", "Pillow>=10,<14", "opencv-python-headless>=4.8,<6"]
 
-[tool.setuptools.package-dir]
-"viewpoint_sim.assets" = "assets"
-"viewpoint_sim.configs" = "configs"
+[tool.pytest.ini_options]
+addopts = ["-ra", "--strict-config", "--strict-markers"]
+testpaths = ["tests"]
 
-[tool.setuptools.package-data]
-"viewpoint_sim" = ["web.html"]
-"viewpoint_sim.assets" = ["mycobot_pro_630/*.urdf", "mycobot_pro_630/*.srdf", "mycobot_pro_630/*.obj", "mycobot_pro_630/*.json", "mycobot_pro_630/*.yaml", "mycobot_pro_630/LICENSE", "fonts/*.woff", "fonts/*.txt", "fonts/*.json"]
-"viewpoint_sim.configs" = ["*.json"]
-"real_viewpoint_planning.viewpoint_planning" = ["config.json"]
+[tool.coverage.run]
+source = ["viewpoint"]
+branch = true
+omit = ["*/_native/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101"]
+".github/misc/tests/**/*.py" = ["S101"]
+".github/misc/*.py" = ["S603", "S607"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+packages = ["viewpoint"]
+
+[[tool.mypy.overrides]]
+module = [
+  "*.gui.desktop.*",
+  "*.gui.web.*",
+  "pyqtgraph",
+  "pyqtgraph.*",
+  "PySide6",
+  "PySide6.*",
+  "streamlit",
+  "streamlit.*",
+]
+ignore_missing_imports = true
+warn_unused_ignores = false
+
+[tool.pyseed]
+schema = 1
+is_template = false
+import_name = "viewpoint"
+scaffold = "0.1.0"
+template_repository = "zc0718/pyseed"
+
+[tool.pyseed.coverage]
+all = 90.0
+
+[tool.pyseed.imports]
+budget_ms = 100.0
+forbidden = ["PySide6", "pyqtgraph", "streamlit"]
+
+[tool.pyseed.cython]
+scope = []
+
+[tool.pyseed.foreign]
+extensions = []
+
+[tool.pyseed.interop]
+targets = []
+
+[tool.pyseed.gui]
+desktop = false
+web = false
+
+[tool.pyseed.release]
+platforms = ["linux", "windows", "macos"]
+
+[tool.pyseed.workflow_triggers]
+build = true
+tests = true
+docs = false
+security_scan = false
+release = false
+gui_package = false

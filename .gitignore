@@ -1,8 +1,79 @@
-.venv/
+# Byte-compiled / optimized / DLL files
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
 build/
+dist/
+sdist/
 *.egg-info/
-outputs/
-real_robot_control/robot_config.json
-real_robot_control/workstation.local.json
+*.egg
+*.whl
+
+# Virtual environments
+.venv/
+venv/
+env/
+.python-version
+
+# Lockfiles (tool-neutral project: uv.lock is never committed)
+uv.lock
+
+# Testing / coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+junit*.xml
+.tox/
+.nox/
+
+# Linters / type checkers
+.mypy_cache/
+.dmypy.json
+.ruff_cache/
+
+# Documentation builds
+docs/_build/
+docs/sphinx/build/
+docs/sphinx/images/
+
+# Node tooling (semantic-release / commitlint under .github/misc)
+.github/misc/node_modules/
+.megalinter-reports/
+megalinter-reports/
+
+# Generated views (bootstrap commits a copy in instances)
+.agents/
+.claude/
+.codex/
+
+# Packaging artifacts (local desktop/web builds)
+build/
+dist/
+*.egg-info/
+*.whl
+*.deb
+*.dmg
+*.msi
+*.tar
+
+# Agentic coding work products
+workspace/
+
+# Editors / OS
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local hardware settings and generated data
+/local/
+/outputs/
+/configs/
+/models/
+/assets/
+robot_config.json
+workstation.local.json
+planning.local.json

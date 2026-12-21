@@ -1,42 +1,71 @@
-# 代码模块手册
+# 模块与迁移说明
 
-仓库实现了从食材和烤盘 ROI 到 RGB-D 数据集的两条流程。共享规划包负责候选采样和几何筛选。MuJoCo 在此基础上计算关节路径并渲染图像，实机工作站则把目标交给 RoboFlow，并在停稳后用 RealSense 采集。
+项目使用 Pyseed 的 src 目录、延迟导入、配置校验和构建后端。一个 wheel 提供以下模块，使用方可以按需选择依赖。
 
-| 文档 | 覆盖内容 |
-| --- | --- |
-| [共享位姿规划](planning.md) | 配置归一化、分层采样、Look-at、RGB 与 Depth 几何筛选、光轴去重、到位复核、控制方接口 |
-| [MuJoCo 仿真](simulation.md) | 命令与桌面入口、工位建模、逆运动学、碰撞、路径、伺服执行、采图、裁剪、统计和回放 |
-| [Pro 630 实机控制与工作站](real-robot.md) | CLI、RoboFlow 驱动、RealSense 采集、点云读写和变换、ROI 交互、计划预览和执行 |
-| [脚本、资源与测试](tools-and-tests.md) | 安装脚本、模型资源、硬件探测、结果复核和各测试文件的覆盖范围 |
+| 旧代码 | 新模块 | 用途 |
+|---|---|---|
+| real_viewpoint_planning/viewpoint_planning | viewpoint.planning | 采样、到位评估、视点去重 |
+| 两个包的 geometry 共用部分 | viewpoint.core.geometry | 变换、投影、几何计算 |
+| viewpoint_sim/calibration.py 和 mapping.py | viewpoint.calibration | 手眼变换、坐标系和映射拟合 |
+| viewpoint_sim 的工位和路径模块 | viewpoint.simulation | MuJoCo、关节路径、碰撞和回放 |
+| real_robot_control/pro630_control | viewpoint.robot | RoboFlow、运动反馈、工位 |
+| 相机、点云与 segment/food_mask.py | viewpoint.perception | RGB-D、点云读写与分割 |
+| 采集、统计、报告 | viewpoint.acquisition | 仿真和实机数据导出、结果复核 |
+| Tk 仿真界面与实机工作站 | viewpoint.gui.desktop | app 和 workstation |
+| 仿真 Web 页面 | viewpoint.gui.web | HTTP 服务、相机视角与图像 |
 
-启动命令和典型工作流见[项目 README](../README.md)。
+## 离线调用
 
-## 两条采集链路
+```python
+from viewpoint import ViewpointPlanner
+from viewpoint.planning import load_config
+from viewpoint.calibration import frame_report
 
-- 仿真从 `viewpoint_sim.cli` 或仿真桌面进入。`viewpoint_sim.planner.run()` 调用共享候选采样，再做 IK、关节限位、碰撞与路径检查。执行到位后复核相机位姿和渲染结果，输出数据集与回放路径。 [仿真任务编排](../viewpoint_sim/planner.py)
-- 实机 CLI 调用 `get_motion_points()`。工作站把现场内参、点云 ROI 和每层目标数传给 `motion_points_from_config()`。两条实机入口都经 `controller` 发送控制器 Base 系下的 TCP 目标，停稳后调用采图回调。 [CLI](../real_robot_control/pro630_control/__main__.py)、[工作站规划](../real_robot_control/pro630_control/workcell.py)、[实机执行](../real_robot_control/pro630_control/controller.py)
+planner = ViewpointPlanner(load_config())
+for candidate in planner.iter_candidates(0):
+    if candidate.precheck.accepted:
+        print(candidate.T_BF_target)
+        break
 
-仿真与实机在同一份代码中共享采样、投影和去重规则。仿真有单独的任务循环和随机数流，实机批量接口按层独立初始化随机数。即使参数相同，两条链路也可能生成不同的候选序列。仿真受 IK、碰撞和渲染质量等额外条件约束，两侧最终接受的候选也可能不同。
+print(frame_report())
+```
 
-## 坐标系与单位
+`viewpoint plan` 使用理想反馈验证规划流程。仿真运行 `viewpoint simulate` 还会进行逆运动学和碰撞检查。两种模式使用的输入文件和单位不同。
 
-变换用 4×4 刚体矩阵和列向量约定。`T_AB` 把 B 系中的点映射到 A 系。B 是 +Z 向上的工位坐标系，F 是机械臂法兰，C 和 D 分别是 RGB 和 Depth 光学系，光学系 +X 向右、+Y 向下、+Z 向前。实机另有控制器 Base 和所配置的工具 TCP。 [共享几何](../real_viewpoint_planning/viewpoint_planning/geometry.py)、[控制器坐标换算](../real_robot_control/pro630_control/controller.py)
+## 文件位置
 
-| 表示 | 单位与含义 |
-| --- | --- |
-| 仿真配置与关节路径 | 几何长度用米，关节角用弧度，阈值按字段后缀识别度或弧度。 |
-| 实机规划 JSON、工作站点云、机器人配置中的变换 | 当前示例使用毫米。4×4 矩阵的单位只影响平移列。内参用像素，角度按字段约定。 |
-| 规划算法、控制器内部计算与位姿矩阵输出 | 平移统一用米。诸如 `height_above_tray_m` 的字段按米记录。 |
-| 候选六维位姿 `MotionPoint.pose` | 长度单位、角度单位和欧拉轴序由 `motion_output` 配置，示例为毫米和度。它表示 B 系下的法兰。 |
-| 实际发送给 RoboFlow 的六维点 | 毫米和度，欧拉轴序按机器人配置 `axes`。它表示控制器 Base 系下的 TCP。 |
+| 内容 | 默认路径 |
+|---|---|
+| 仿真工位 | src/viewpoint/configs/default.json |
+| 机器人模型和字体 | src/viewpoint/assets/ |
+| 规划初始值 | src/viewpoint/planning/config.json |
+| 当前工作站的规划配置 | local/planning.local.json |
+| 实机接入示例 | src/viewpoint/configs/robot_config.example.json |
+| 实机控制器配置与界面设置 | local/robot_config.json 和 local/workstation.local.json |
+| D405 分割参数 | src/viewpoint/perception/config.json |
 
-## 从问题定位到代码
+运行时的相对路径从当前工作目录计算。没有本地规划文件时，工作站使用包内初始值，保存后使用本地文件。迁移已有工位时请核对实测手眼矩阵、TCP、基座、关节映射和控制器地址。原仓库的现场配置和采集数据没有自动复制。
 
-| 想调整的问题 | 优先看的模块 |
-| --- | --- |
-| 各层候选怎样生成，为什么少于请求数量 | [共享采样和筛选](planning.md) |
-| 仿真相机拍到的背景太多，想调整裁剪 | [仿真采图、裁剪和报告](simulation.md#采图裁剪统计与报告) |
-| 导入点云后大小、方向或 ROI 高度不对 | [点云与工位几何](real-robot.md#点云与工位几何) |
-| 控制器点位、到位日志或停止逻辑有问题 | [实机入口与控制器](real-robot.md#入口与运动控制) |
-| 想在采图文件里找到原图、深度或内参 | [RealSense 采集与保存](real-robot.md#realsense-采集与保存)、[仿真采图输出](simulation.md#采图裁剪统计与报告) |
-| 想验证某项改动 | [测试覆盖](tools-and-tests.md#测试覆盖) |
+## 专用工具
+
+原脚本以模块形式保留，使用 `python -m 模块名` 调用。以下工具按用途分组。涉及实机的工具可能连接现场设备，请先核对参数和目标地址。
+
+| 模块前缀 | 工具 |
+|---|---|
+| viewpoint.calibration | analyze_robot_poses、record_robot_poses、capture_handeye_pose、auto_handeye_series、solve_handeye、diagnose_handeye |
+| viewpoint.robot | probe_hardware、joint_step、closed_loop_check、execute_sim_target |
+| viewpoint.perception | pi_grab_color、segment_real_models、measure_real_objects |
+| viewpoint.simulation | make_camera_meshes、prepare_robot、make_real_board_config、audit_clearance |
+| viewpoint.acquisition | verify_results、real_capture_run |
+
+模型转换读取当前目录下的 assets/mycobot_pro_630，使用 meshes 扩展依赖。重新生成模型时从 src/viewpoint 运行。相机板网格工具也会写入当前目录的 assets。树莓派独立抓图文件位于 src/viewpoint/perception/pi_grab_color.py，需部署到远端配置指定的位置。
+
+## 离线验收
+
+```bash
+viewpoint simulate --headless --output outputs/demo
+python -m viewpoint.acquisition.verify_results outputs/demo
+viewpoint capture --views outputs/demo --dry-run
+```
+
+原项目中的历史交接资料、机械装配压缩包、研究 PDF 和完整相机数据保留在原目录。新项目仅保留分割测试使用的 RGB 和深度图。示例场景见 [MJCF](models/default_scene.xml)。修改工位后可用 `viewpoint export-model` 重新导出。

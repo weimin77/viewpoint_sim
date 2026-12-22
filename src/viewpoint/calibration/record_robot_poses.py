@@ -10,19 +10,27 @@ and every settle point is captured once.
 Output defaults to ``outputs/robot_poses/poses.jsonl`` (gitignored).
 """
 
+from __future__ import annotations
+
 import argparse
 import contextlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic, sleep, time
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from viewpoint.robot.telemetry import RoboFlowTelemetry, RobotDisabledError, retry_delay
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
-def _pose_distance(last, sample, min_joint_move, min_tcp_move):
+    from viewpoint.core.types import Record
+
+
+def _pose_distance(last: Record | None, sample: Record, min_joint_move: float, min_tcp_move: float) -> bool:
     """True when the sample is far enough from the last recorded pose."""
     if last is None:
         return True
@@ -31,13 +39,13 @@ def _pose_distance(last, sample, min_joint_move, min_tcp_move):
     return bool(joints.max() >= min_joint_move or tcp >= min_tcp_move)
 
 
-def _status(index, sample):
+def _status(index: int, sample: Record) -> str:
     joints = " ".join(f"{value:8.2f}" for value in sample["joints_deg"])
     tcp = " ".join(f"{value:9.2f}" for value in sample["tcp_pose"][:3])
     return f"[{index:02d}] {joints} | TCP {tcp}"
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host", default="10.12.94.245", help="RoboFlow host or comma-separated list")
     parser.add_argument("--out", default="outputs/robot_poses/poses.jsonl")
@@ -115,7 +123,7 @@ def main(argv=None):
                 if not _pose_distance(records[-1] if records else None, sample, args.min_joint_move, args.min_tcp_move):
                     monotonic_wait(delay)
                     continue
-                record = {
+                record: Record = {
                     "index": len(records) + 1,
                     "captured_utc": datetime.now(UTC).isoformat(),
                     "unix_s": time(),
@@ -139,7 +147,7 @@ def main(argv=None):
     return 0 if records else 1
 
 
-def monotonic_wait(seconds):
+def monotonic_wait(seconds: float) -> None:
     sleep(max(0.0, seconds))
 
 

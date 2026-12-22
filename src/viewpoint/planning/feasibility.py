@@ -1,11 +1,18 @@
 """Geometric screening for rectified RGB and depth camera models."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from viewpoint.core.geometry import angle_deg, box_vertices, image_contains, project, tray_ratio
 
+if TYPE_CHECKING:
+    from viewpoint.core.types import FloatArray, Record
 
-def padded_food_corners(cfg):
+
+def padded_food_corners(cfg: Record) -> FloatArray:
     """The 8 corners of the Food ROI grown by ``roi.margin_m``.
 
     The margin is not cosmetic: it is the border budget that keeps a pose which
@@ -17,15 +24,15 @@ def padded_food_corners(cfg):
     return box_vertices(np.asarray(roi["food_min_B"], float) - pad, np.asarray(roi["food_max_B"], float) + pad)
 
 
-def image_margin_px(cfg, camera=None):
+def image_margin_px(cfg: Record, camera: Record | None = None) -> FloatArray:
     """Safe-margin in pixels, as (horizontal, vertical)."""
     if camera is None:
         camera = cfg["camera"]["rgb"]
     fraction = np.asarray(cfg["sampling"]["image_margin_fraction"], float)
-    return fraction * [camera["width"], camera["height"]]
+    return np.asarray(fraction * [camera["width"], camera["height"]], dtype=np.float64)
 
 
-def tray_threshold(cfg, height_index):
+def tray_threshold(cfg: Record, height_index: int) -> float:
     """Configured minimum tray ratio for this height layer.
 
     Raises if the threshold list and the height list disagree, because a silent
@@ -35,10 +42,10 @@ def tray_threshold(cfg, height_index):
     thresholds = sampling["tray_min_ratio_by_height"]
     if len(thresholds) != len(sampling["heights_above_tray_m"]):
         raise ValueError("tray_min_ratio_by_height must have one entry per configured height")
-    return thresholds[height_index]
+    return float(thresholds[height_index])
 
 
-def check_detailed(cfg, T_BC, height_index):
+def check_detailed(cfg: Record, T_BC: FloatArray, height_index: int) -> tuple[Record, str | None]:
     """Run the gates, keeping partial metrics on failure.
 
     Returns ``(metrics, reason)``. ``reason`` is ``None`` when the pose passes,
@@ -64,13 +71,13 @@ def check_detailed(cfg, T_BC, height_index):
 
     # -- Gate 3: is the whole box inside the sensor's working range? ----------
     lo, hi = cam["depth_range_m"]
-    if dz.min() < lo or dz.max() > hi:
+    if np.min(dz) < lo or np.max(dz) > hi:
         return (
             {
                 "food_uv": uv.tolist(),
                 "food_z": z.tolist(),
-                "roi_depth_min_m": float(dz.min()),
-                "roi_depth_max_m": float(dz.max()),
+                "roi_depth_min_m": float(np.min(dz)),
+                "roi_depth_max_m": float(np.max(dz)),
             },
             "depth_range",
         )
@@ -92,8 +99,8 @@ def check_detailed(cfg, T_BC, height_index):
         "food_z": z.tolist(),
         "tray_uv": tuv.tolist(),
         "tray_ratio_raw": ratio,
-        "roi_depth_min_m": float(dz.min()),
-        "roi_depth_max_m": float(dz.max()),
+        "roi_depth_min_m": float(np.min(dz)),
+        "roi_depth_max_m": float(np.max(dz)),
         "tilt_deg": tilt,
         "margin_px": margin.tolist(),
         "depth_margin_px": depth_margin.tolist(),

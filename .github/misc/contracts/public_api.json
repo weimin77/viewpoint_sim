@@ -3,7 +3,7 @@
   "symbols": {
     "ViewpointPlanner": {
       "kind": "class",
-      "signature": "(config)",
+      "signature": "(config: 'Record') -> 'None'",
       "provider": "viewpoint.planning.planner:ViewpointPlanner",
       "lazy": true,
       "why": "Plan camera poses and evaluate arrivals without starting any hardware."
@@ -17,14 +17,14 @@
     },
     "compose_camera_mount": {
       "kind": "function",
-      "signature": "(camera, robot=None)",
+      "signature": "(camera: 'Record', robot: 'Record | None' = None) -> 'tuple[FloatArray, Record]'",
       "provider": "viewpoint.calibration.frames:compose_camera_mount",
       "lazy": true,
       "why": "Compose flange and camera calibration transforms."
     },
     "get_motion_points": {
       "kind": "function",
-      "signature": "() -> list[viewpoint.planning.planner.MotionPoint]",
+      "signature": "() -> 'list[MotionPoint]'",
       "provider": "viewpoint.planning.planner:get_motion_points",
       "lazy": true,
       "why": "Return motion points for the default configuration."

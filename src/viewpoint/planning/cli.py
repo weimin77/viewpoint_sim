@@ -1,27 +1,35 @@
 """Exercise the integration contract with simulated pose feedback."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import sys
 from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from viewpoint.planning import ViewpointPlanner, load_config
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
-def main(argv=None):
+    from .planner import Arrival
+
+
+def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, help="Override the packaged config for this demo")
     args = parser.parse_args(argv)
     config = load_config(args.config)
     planner = ViewpointPlanner(config)
-    accepted = []
+    accepted: list[Arrival] = []
     target_count = config["sampling"]["target_per_height"]
 
     for layer in range(planner.height_count):
         count = 0
-        rejections = Counter()
+        rejections: Counter[str | None] = Counter()
         for candidate in planner.iter_candidates(layer):
             if not candidate.precheck.accepted:
                 rejections[candidate.precheck.reason] += 1

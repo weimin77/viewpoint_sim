@@ -1,14 +1,20 @@
 """Diagnose whether the FK flange motions match the board motions seen by the camera."""
 
+from __future__ import annotations
+
 import itertools
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
 
+if TYPE_CHECKING:
+    from viewpoint.core.types import FloatArray
 
-def angle_deg(rotation):
+
+def angle_deg(rotation: FloatArray) -> float:
     trace = float(np.trace(rotation))
     return float(np.degrees(np.arccos(np.clip((trace - 1.0) / 2.0, -1.0, 1.0))))
 
@@ -24,10 +30,12 @@ OBJECT = np.zeros((88, 3), np.float32)
 OBJECT[:, :2] = np.mgrid[0:11, 0:8].T.reshape(-1, 2) * 25.0
 
 
-def board(image_path):
+def board(image_path: Path) -> tuple[FloatArray, FloatArray] | None:
     image = cv2.imread(str(image_path))
+    if image is None:
+        return None
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    found, corners = cv2.findChessboardCornersSB(gray, (11, 8), cv2.CALIB_CB_EXHAUSTIVE)
+    found, corners = cv2.findChessboardCornersSB(gray, (11, 8), flags=cv2.CALIB_CB_EXHAUSTIVE)
     if not found:
         return None
     corners = cv2.cornerSubPix(
@@ -37,10 +45,10 @@ def board(image_path):
     if not ok:
         return None
     rotation, _ = cv2.Rodrigues(rvec)
-    return rotation, tvec.reshape(3)
+    return np.asarray(rotation, dtype=np.float64), np.asarray(tvec, dtype=np.float64).reshape(3)
 
 
-def main():
+def main() -> None:
     records = [
         json.loads(line) for line in (REPO / "outputs/handeye_fk/poses.jsonl").read_text().splitlines() if line.strip()
     ]
@@ -63,10 +71,10 @@ def main():
         diffs.append(a - b)
         if abs(a - b) > 0.5:
             print(f"pair {i + 1}-{j + 1}: flange {a:7.2f}  board {b:7.2f}  diff {a - b:7.2f}")
-    diffs = np.array(diffs)
+    diff = np.array(diffs)
     print(
-        f"\nrelative-angle diff: mean {diffs.mean():.3f} deg, rms {np.sqrt(np.mean(diffs**2)):.3f} deg, "
-        f"max {np.abs(diffs).max():.3f}"
+        f"\nrelative-angle diff: mean {diff.mean():.3f} deg, rms {np.sqrt(np.mean(diff**2)):.3f} deg, "
+        f"max {np.abs(diff).max():.3f}"
     )
     print("flange z axes (base frame):")
     for index, flange in enumerate(flanges):

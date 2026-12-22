@@ -63,6 +63,7 @@ dev = [
   "build>=1.2",
   "mypy>=1.14",
   "types-defusedxml",
+  "scipy-stubs>=1.15",
   "pytest>=8.3",
   "pytest-cov>=6.0",
   "ruff>=0.9",
@@ -120,7 +121,7 @@ quote-style = "double"
 [tool.mypy]
 python_version = "3.11"
 strict = true
-mypy_path = "src"
+mypy_path = ["src", ".github/project/typings"]
 packages = ["viewpoint"]
 
 [[tool.mypy.overrides]]

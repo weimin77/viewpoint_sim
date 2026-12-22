@@ -6,9 +6,12 @@ writes a report next to it. It never connects to the robot.
     python -m viewpoint.calibration.analyze_robot_poses --poses outputs/robot_poses/poses.jsonl
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -23,22 +26,27 @@ from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import load_config
 from viewpoint.simulation.kinematics import Kinematics
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from viewpoint.core.types import FloatArray, Record
+
 ROOT = Path.cwd()
 
 
-def load_poses(path):
+def load_poses(path: Path) -> tuple[list[Record], FloatArray, list[FloatArray]]:
     records = []
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         if line.strip():
             records.append(json.loads(line))
     if len(records) < 3:
         raise SystemExit(f"Need at least 3 poses for a fit; {path} has {len(records)}")
-    joints = np.array([record["joints_deg"] for record in records], dtype=float)
+    joints = np.array([record["joints_deg"] for record in records], dtype=np.float64)
     poses = [tcp_matrix(record["tcp_pose_mm_deg"]) for record in records]
     return records, joints, poses
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--poses", default="outputs/robot_poses/poses.jsonl")
     parser.add_argument("--out", default=None, help="Report path; defaults next to the poses file")

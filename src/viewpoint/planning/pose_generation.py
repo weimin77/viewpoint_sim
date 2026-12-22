@@ -21,25 +21,36 @@ Optical convention throughout: +X right, +Y down, +Z forward (OpenCV style).
 ``T_BC`` therefore maps camera-frame points into the Base frame.
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from viewpoint.core.geometry import look_at
 
+if TYPE_CHECKING:
+    from numpy.random import Generator
+    from numpy.typing import ArrayLike
 
-def roi_center(cfg):
+    from viewpoint.core.types import FloatArray, Record
+
+
+def roi_center(cfg: Record) -> FloatArray:
     """Centre of the Food ROI box, in the Base frame.
 
     This is the Look-at target: the point the optical axis is aimed at, not the
     tray centre and not the food centroid.
     """
     roi = cfg["roi"]
-    return (np.asarray(roi["food_min_B"], float) + np.asarray(roi["food_max_B"], float)) / 2
+    center: FloatArray = (np.asarray(roi["food_min_B"], float) + np.asarray(roi["food_max_B"], float)) / 2
+    return center
 
 
 # ---------------------------------------------------------------------------
 # 步骤 1：平面位置采样 + 高度 + Z 扰动  ->  相机位置
 # ---------------------------------------------------------------------------
-def sample_plane_position(cfg, rng):
+def sample_plane_position(cfg: Record, rng: Generator) -> tuple[float, float]:
     """Uniform draw inside the configured XY rectangle.
 
     ``sampling.x_B_m`` / ``sampling.y_B_m`` are the only bounds; nothing here
@@ -53,7 +64,7 @@ def sample_plane_position(cfg, rng):
     return x, y
 
 
-def sample_z_perturbation(cfg, rng):
+def sample_z_perturbation(cfg: Record, rng: Generator) -> float:
     """Draw delta ~ U(-Delta, +Delta), or return exactly 0 when Delta is zero.
 
     The early return is deliberate: with Delta = 0 the random stream is not
@@ -66,7 +77,9 @@ def sample_z_perturbation(cfg, rng):
     return float(rng.uniform(-amplitude, amplitude))
 
 
-def camera_position(cfg, height_index, plane_rng, jitter_rng):
+def camera_position(
+    cfg: Record, height_index: int, plane_rng: Generator, jitter_rng: Generator
+) -> tuple[FloatArray, float, float]:
     """Optical centre for one candidate on the given height layer.
 
     ``height_index`` indexes ``sampling.heights_above_tray_m``; the height is
@@ -92,7 +105,7 @@ def camera_position(cfg, height_index, plane_rng, jitter_rng):
 # ---------------------------------------------------------------------------
 # 步骤 2：Look-at 自动朝向  ->  完整相机位姿
 # ---------------------------------------------------------------------------
-def look_at_pose(cfg, eye_B, target_B=None):
+def look_at_pose(cfg: Record, eye_B: ArrayLike, target_B: ArrayLike | None = None) -> FloatArray:
     """Camera pose T_BC that aims the optical +Z axis at the ROI centre.
 
     Returns a 4x4 matrix. The rotation is not free: Look-at only removes two
@@ -104,7 +117,9 @@ def look_at_pose(cfg, eye_B, target_B=None):
     return look_at(np.asarray(eye_B, float), target, cfg["sampling"]["reference_up_B"])
 
 
-def candidate_pose(cfg, height_index, plane_rng, jitter_rng):
+def candidate_pose(
+    cfg: Record, height_index: int, plane_rng: Generator, jitter_rng: Generator
+) -> tuple[FloatArray, FloatArray, float, float]:
     """Convenience wrapper: one candidate = position (step 1) + orientation (step 2).
 
     Returns ``(eye_B, T_BC, base_height_m, delta_m)``. Kept separate from the

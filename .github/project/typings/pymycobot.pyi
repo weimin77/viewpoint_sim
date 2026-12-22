@@ -1,0 +1,3 @@
+from viewpoint.robot.protocols import RobotClient
+
+def ElephantRobot(host: str, port: int) -> RobotClient: ...

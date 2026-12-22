@@ -10,11 +10,14 @@ anomaly triggers ``task_stop``.
 Without ``--execute`` it only prints the station plan.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic, sleep
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -23,6 +26,12 @@ from viewpoint.robot.robot_link import Link
 from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import load_config
 from viewpoint.simulation.kinematics import Kinematics
+
+if TYPE_CHECKING:
+    from argparse import Namespace
+    from collections.abc import Sequence
+
+    from viewpoint.core.types import FloatArray, Record
 
 ROOT = Path.cwd()
 
@@ -46,15 +55,17 @@ STATIONS = [
 ]
 
 
-def read_state(link):
+def read_state(link: Link) -> Record:
     return {
         "enabled": link.exchange("state_check"),
         "moving": link.exchange("check_running"),
-        "angles": np.array(link.exchange("get_angles"), dtype=float),
+        "angles": np.array(link.exchange("get_angles"), dtype=np.float64),
     }
 
 
-def move_to(link, target, lower_deg, upper_deg, args):
+def move_to(
+    link: Link, target: FloatArray, lower_deg: FloatArray, upper_deg: FloatArray, args: Namespace
+) -> tuple[FloatArray, float, str]:
     state = read_state(link)
     if state["enabled"] != 1 or state["moving"] != 0:
         raise RuntimeError("robot must be enabled and idle")
@@ -63,14 +74,14 @@ def move_to(link, target, lower_deg, upper_deg, args):
         raise RuntimeError(f"target leaves only {margin.min():.1f} deg of joint margin")
     link.send("task_stop()\n")
     sleep(0.4)
-    _current = np.array(link.exchange("get_angles"), dtype=float)
+    _current = np.array(link.exchange("get_angles"), dtype=np.float64)
     command = "set_angles(" + ",".join(f"{value:.3f}" for value in target) + f",{args.speed})\n"
     reply = link.send(command)
     deadline = monotonic() + args.timeout
     stable_since = None
     while monotonic() < deadline:
         sleep(0.15)
-        angles = np.array(link.exchange("get_angles"), dtype=float)
+        angles = np.array(link.exchange("get_angles"), dtype=np.float64)
         moving = link.exchange("check_running")
         error = float(np.max(np.abs(angles - target)))
         if not moving and error <= args.settle_deg:
@@ -82,7 +93,7 @@ def move_to(link, target, lower_deg, upper_deg, args):
     raise RuntimeError("settle timeout")
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host", default="10.12.94.245")
     parser.add_argument("--ssh", default="pi405")
@@ -130,14 +141,16 @@ def main(argv=None):
                 reply = ""
             else:
                 _angles, error, reply = move_to(link, target, lower_deg, upper_deg, args)
-            before = np.array(link.exchange("get_angles"), dtype=float)
+            before = np.array(link.exchange("get_angles"), dtype=np.float64)
             tag = f"pose_{index:02d}"
             RemoteCapture(args.ssh, REMOTE_SCRIPT, REMOTE_DIR, out).grab(tag)
-            after = np.array(link.exchange("get_angles"), dtype=float)
+            after = np.array(link.exchange("get_angles"), dtype=np.float64)
             drift = float(np.max(np.abs(after - before)))
             if drift > args.drift_deg:
                 raise RuntimeError(f"station {index}: arm moved {drift:.2f} deg during the grab")
             tcp = link.exchange("get_coords")
+            if not isinstance(tcp, list):
+                raise ValueError("Invalid TCP feedback")
             q_model = np.radians(SIGNS * before + OFFSETS_DEG)
             T_BF = kin.fk(q_model)
             record = {

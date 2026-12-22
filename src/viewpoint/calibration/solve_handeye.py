@@ -9,12 +9,20 @@ needs.
     wsl -d Ubuntu -- python3 -m viewpoint.calibration.solve_handeye --repo .
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from viewpoint.core.types import FloatArray, Record
 
 K = np.array(
     [[327.52133178710938, 0.0, 321.96060180664062], [0.0, 327.20755004882812, 183.80570983886719], [0.0, 0.0, 1.0]]
@@ -28,15 +36,15 @@ OBJECT = np.zeros((PATTERN[0] * PATTERN[1], 3), np.float32)
 OBJECT[:, :2] = np.mgrid[0 : PATTERN[0], 0 : PATTERN[1]].T.reshape(-1, 2) * SQUARE_MM
 
 
-def board_pose(image_path, preview=None):
+def board_pose(image_path: Path, preview: Path | None = None) -> tuple[FloatArray, FloatArray, float] | None:
     image = cv2.imread(str(image_path))
     if image is None:
         raise RuntimeError(f"cannot read {image_path}")
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    found, corners = cv2.findChessboardCornersSB(gray, PATTERN, cv2.CALIB_CB_EXHAUSTIVE)
+    found, corners = cv2.findChessboardCornersSB(gray, PATTERN, flags=cv2.CALIB_CB_EXHAUSTIVE)
     if not found:
         found, corners = cv2.findChessboardCorners(
-            gray, PATTERN, cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE
+            gray, PATTERN, flags=cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE
         )
     if not found:
         return None
@@ -52,10 +60,12 @@ def board_pose(image_path, preview=None):
         cv2.drawChessboardCorners(image, PATTERN, corners, found)
         cv2.imwrite(str(preview), image)
     rotation, _ = cv2.Rodrigues(rvec)
-    return rotation, tvec.reshape(3), reprojection
+    return np.asarray(rotation, dtype=np.float64), np.asarray(tvec, dtype=np.float64).reshape(3), reprojection
 
 
-def board_spread(X, records, board_poses):
+def board_spread(
+    X: FloatArray, records: list[Record], board_poses: list[tuple[FloatArray, FloatArray]]
+) -> tuple[float, float]:
     """Spread of the board pose in the base frame when the same X is applied."""
     positions, rotations = [], []
     for record, (rotation, translation) in zip(records, board_poses, strict=False):
@@ -75,7 +85,9 @@ def board_spread(X, records, board_poses):
     return position_rms, float(np.sqrt(np.mean(np.square(angle))))
 
 
-def solve(records, images, method=cv2.CALIB_HAND_EYE_PARK):
+def solve(
+    records: list[Record], images: dict[int, Path], method: int = cv2.CALIB_HAND_EYE_PARK
+) -> tuple[FloatArray, list[float]]:
     boards = []
     for record in records:
         pose = board_pose(images[record["index"]])
@@ -98,7 +110,7 @@ def solve(records, images, method=cv2.CALIB_HAND_EYE_PARK):
     return transform, [item[2] for item in boards]
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", default=".")
     parser.add_argument("--poses", default="outputs/handeye_fk/poses.jsonl")
@@ -112,13 +124,15 @@ def main(argv=None):
     images = {record["index"]: repo / record["image"] for record in records}
     preview = repo / "outputs/handeye_fk/detected"
     preview.mkdir(parents=True, exist_ok=True)
+    detected = []
     for record in records:
-        board_pose(images[record["index"]], preview / f"pose_{record['index']:02d}.png")
+        pose = board_pose(images[record["index"]], preview / f"pose_{record['index']:02d}.png")
+        if pose is None:
+            raise RuntimeError(f"board not detected in pose {record['index']}")
+        detected.append((pose[0], pose[1]))
 
     transform, reprojections = solve(records, images)
-    position_rms, rotation_rms = board_spread(
-        transform, records, [board_pose(images[record["index"]])[:2] for record in records]
-    )
+    position_rms, rotation_rms = board_spread(transform, records, detected)
     print("T_flange<-camera (mm):")
     for row in transform:
         print("  " + " ".join(f"{value:12.6f}" for value in row))

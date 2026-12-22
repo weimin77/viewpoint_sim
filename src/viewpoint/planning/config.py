@@ -1,12 +1,18 @@
 """Input validation for geometry shared between camera and robot teams."""
 
+from __future__ import annotations
+
 import json
 from copy import deepcopy
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from viewpoint.core.geometry import transform
+
+if TYPE_CHECKING:
+    from viewpoint.core.types import FloatArray, Record
 
 BUNDLED_CONFIG_PATH = Path(__file__).with_name("config.json")
 DEFAULT_CONFIG_PATH = Path("local/planning.local.json")
@@ -23,14 +29,14 @@ _SAMPLING_DEFAULTS = {
 }
 
 
-def sampling_with_defaults(sampling):
+def sampling_with_defaults(sampling: Record) -> Record:
     """Fill the common sampling settings for a meter-based configuration."""
     result = {**deepcopy(_SAMPLING_DEFAULTS), **sampling}
     result.setdefault("tray_min_ratio_by_height", [0.0] * len(result["heights_above_tray_m"]))
     return result
 
 
-def load_config(path=None):
+def load_config(path: str | Path | None = None) -> Record:
     """Read a JSON file, fill omitted settings and validate the result."""
     config_path = DEFAULT_CONFIG_PATH if path is None else Path(path)
     if config_path == DEFAULT_CONFIG_PATH and not config_path.exists():
@@ -38,14 +44,14 @@ def load_config(path=None):
     return validate_config(json.loads(config_path.read_text(encoding="utf-8")))
 
 
-def _array(value, shape, name):
-    array = np.asarray(value, dtype=float)
+def _array(value: object, shape: tuple[int, ...], name: str) -> FloatArray:
+    array = np.asarray(value, dtype=np.float64)
     if array.shape != shape or not np.isfinite(array).all():
         raise ValueError(f"{name} must be finite and have shape {shape}")
     return array
 
 
-def rigid_transform(value, name):
+def rigid_transform(value: object, name: str) -> FloatArray:
     matrix = _array(value, (4, 4), name)
     rotation = matrix[:3, :3]
     if (
@@ -57,7 +63,7 @@ def rigid_transform(value, name):
     return matrix
 
 
-def _millimeter_key(section, name, millimeters):
+def _millimeter_key(section: Record, name: str, millimeters: bool) -> str:
     mm_key = name + "_mm"
     if millimeters and name in section:
         if mm_key in section:
@@ -66,7 +72,7 @@ def _millimeter_key(section, name, millimeters):
     return mm_key
 
 
-def _convert_length_fields(section, millimeters, **fields):
+def _convert_length_fields(section: Record, millimeters: bool, **fields: str) -> None:
     for name, meter_key in fields.items():
         mm_key = _millimeter_key(section, name, millimeters)
         if mm_key not in section:
@@ -74,16 +80,16 @@ def _convert_length_fields(section, millimeters, **fields):
         if meter_key in section:
             raise ValueError(f"Specify only one of {mm_key} and {meter_key}")
         value = section.pop(mm_key)
-        section[meter_key] = None if value is None else (np.asarray(value, dtype=float) / 1000.0).tolist()
+        section[meter_key] = None if value is None else (np.asarray(value, dtype=np.float64) / 1000.0).tolist()
 
 
-def _transform_from_mm(value, name):
+def _transform_from_mm(value: object, name: str) -> FloatArray:
     matrix = rigid_transform(value, name).copy()
     matrix[:3, 3] /= 1000.0
     return matrix
 
 
-def validate_config(cfg):
+def validate_config(cfg: Record) -> Record:
     cfg = deepcopy(cfg)
     units = cfg.get("units", "m_rad")
     if units not in ("mm", "mm_rad", "m_rad"):
@@ -137,7 +143,7 @@ def validate_config(cfg):
         width, height, fx, fy, cx, cy = values
         if min(width, height, fx, fy) <= 0 or width % 1 or height % 1 or not (0 <= cx < width and 0 <= cy < height):
             raise ValueError(f"Invalid {stream} pinhole intrinsics")
-        if np.any(np.asarray(intr.get("coeffs", []), dtype=float) != 0):
+        if np.any(np.asarray(intr.get("coeffs", []), dtype=np.float64) != 0):
             raise ValueError(f"camera.{stream} must describe a rectified stream")
     rigid_transform(cam["T_CD"], "camera.T_CD")
     near, far = _array(cam["depth_range_m"], (2,), "camera.depth_range_m")
@@ -182,7 +188,7 @@ def validate_config(cfg):
     return cfg
 
 
-def mount_transform(cfg):
+def mount_transform(cfg: Record) -> FloatArray:
     cam = cfg["camera"]
     if "T_FC" in cam:
         return rigid_transform(cam["T_FC"], "camera.T_FC")

@@ -1,15 +1,25 @@
 """Pure planning and filtering API. The caller owns acquisition and batch state."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from math import isfinite
 from operator import index
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+
+    from numpy.typing import ArrayLike
+
+    from viewpoint.core.types import FloatArray, Record, SamplingConfig
 
 
 @dataclass(frozen=True)
 class PoseCheck:
     accepted: bool
     reason: str | None
-    geometry: dict
+    geometry: Record
 
 
 @dataclass(frozen=True)
@@ -29,11 +39,11 @@ class MotionPoint:
     pose: list[float]
 
     @property
-    def id(self):
+    def id(self) -> str:
         return self.candidate.id
 
     @property
-    def height_index(self):
+    def height_index(self) -> int:
         return self.candidate.height_index
 
 
@@ -48,7 +58,7 @@ class Arrival:
     check: PoseCheck
 
 
-def _json_metrics(value):
+def _json_metrics(value: object) -> object:
     # Projections on the camera plane may contain nonfinite pixels.
     if isinstance(value, dict):
         return {key: _json_metrics(item) for key, item in value.items()}
@@ -60,12 +70,13 @@ def _json_metrics(value):
 
 
 class ViewpointPlanner:
-    def __init__(self, config):
+    def __init__(self, config: Record) -> None:
         from viewpoint.core.geometry import inv
 
         from .config import mount_transform, validate_config
 
         self._cfg = validate_config(config)
+        self._sampling: SamplingConfig = self._cfg["sampling"]
         self._mount = mount_transform(self._cfg)
         self._inverse_mount = inv(self._mount)
         self._seed = index(self._cfg["seed"])
@@ -73,29 +84,29 @@ class ViewpointPlanner:
             raise ValueError("seed must be nonnegative")
 
     @property
-    def height_count(self):
-        return len(self._cfg["sampling"]["heights_above_tray_m"])
+    def height_count(self) -> int:
+        return len(self._sampling["heights_above_tray_m"])
 
-    def _height_index(self, height_index):
+    def _height_index(self, height_index: int) -> int:
         layer = index(height_index)
         if not 0 <= layer < self.height_count:
             raise ValueError("height_index is outside the configured layers")
         return layer
 
-    def _check_geometry(self, pose, height_index):
+    def _check_geometry(self, pose: FloatArray, height_index: int) -> PoseCheck:
         from .feasibility import check_detailed
 
         metrics, reason = check_detailed(self._cfg, pose, height_index)
-        return PoseCheck(reason is None, reason, _json_metrics(metrics))
+        return PoseCheck(reason is None, reason, {k: _json_metrics(v) for k, v in metrics.items()})
 
-    def evaluate_pose(self, T_BC, height_index):
+    def evaluate_pose(self, T_BC: ArrayLike, height_index: int) -> PoseCheck:
         """Check geometry of an arbitrary camera pose (including saved records)."""
         from .config import rigid_transform
 
         pose = rigid_transform(T_BC, "T_BC")
         return self._check_geometry(pose, self._height_index(height_index))
 
-    def iter_candidates(self, height_index):
+    def iter_candidates(self, height_index: int) -> Iterator[Candidate]:
         """Yield every sampled candidate, including geometry rejections, in order."""
         import numpy as np
 
@@ -107,7 +118,7 @@ class ViewpointPlanner:
         xy_seed, _, _, z_seed = seed.spawn(4)
         xy_rng = np.random.default_rng(xy_seed)
         z_rng = np.random.default_rng(z_seed)
-        attempts = self._cfg["sampling"]["max_attempts_per_height"]
+        attempts = self._sampling["max_attempts_per_height"]
         for attempt in range(1, attempts + 1):
             _, target, height, jitter = candidate_pose(self._cfg, layer, xy_rng, z_rng)
             yield Candidate(
@@ -120,7 +131,14 @@ class ViewpointPlanner:
                 precheck=self._check_geometry(target, layer),
             )
 
-    def evaluate_arrival(self, candidate, *, T_BC_actual=None, T_BF_actual=None, accepted_views=()):
+    def evaluate_arrival(
+        self,
+        candidate: Candidate,
+        *,
+        T_BC_actual: ArrayLike | None = None,
+        T_BF_actual: ArrayLike | None = None,
+        accepted_views: Sequence[Arrival] = (),
+    ) -> Arrival:
         """Check the measured pose for this candidate against committed views.
 
         Pass exactly one measured transform. Keep an arrival in accepted_views
@@ -155,7 +173,14 @@ class ViewpointPlanner:
             check=check,
         )
 
-    def _arrival_reason(self, candidate, actual, position_error, rotation_error, views):
+    def _arrival_reason(
+        self,
+        candidate: Candidate,
+        actual: FloatArray,
+        position_error: float,
+        rotation_error: float,
+        views: Sequence[Arrival],
+    ) -> str | None:
         import numpy as np
 
         from .diversity import duplicate_reason
@@ -191,7 +216,7 @@ def get_motion_points() -> list[MotionPoint]:
     return motion_points_from_config(load_config())
 
 
-def motion_points_from_config(cfg, *, counts=None) -> list[MotionPoint]:
+def motion_points_from_config(cfg: Record, *, counts: Sequence[int] | None = None) -> list[MotionPoint]:
     """Plan with in-memory workcell settings and optional per-layer counts."""
     import numpy as np
 
@@ -205,13 +230,14 @@ def motion_points_from_config(cfg, *, counts=None) -> list[MotionPoint]:
     length_unit = output["length_unit"]
     angle_unit = output["angle_unit"]
     if counts is None:
-        counts = [cfg["sampling"]["target_per_height"]] * planner.height_count
+        counts = [planner._sampling["target_per_height"]] * planner.height_count
     if len(counts) != planner.height_count or any(type(count) is not int or count < 1 for count in counts):
         raise ValueError("Provide one positive integer target count per height")
-    points, all_axes = [], []
+    points: list[MotionPoint] = []
+    all_axes: list[FloatArray] = []
 
     for layer, target_count in enumerate(counts):
-        height_axes = []
+        height_axes: list[FloatArray] = []
         for candidate in planner.iter_candidates(layer):
             if not candidate.precheck.accepted:
                 continue

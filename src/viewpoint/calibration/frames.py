@@ -19,7 +19,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    import numpy as np
+    from pathlib import Path
+
+    from numpy.typing import ArrayLike
+
+    from viewpoint.core.types import FloatArray, Record
+
+if TYPE_CHECKING:
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -35,11 +42,11 @@ class CalibrationError(ValueError):
     """A frame, matrix or policy value cannot be used as configured."""
 
 
-def _as_matrix(value, name):
+def _as_matrix(value: object, name: str) -> FloatArray:
     import numpy as np
 
     try:
-        matrix = np.array(value, dtype=float)
+        matrix = np.array(value, dtype=np.float64)
     except (TypeError, ValueError):
         raise CalibrationError(f"{name} must be a numeric 4x4 matrix") from None
     if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
@@ -47,7 +54,7 @@ def _as_matrix(value, name):
     return matrix
 
 
-def rigid_metrics(matrix, *, atol=RIGID_ATOL):
+def rigid_metrics(matrix: FloatArray, *, atol: float = RIGID_ATOL) -> Record:
     """Return the rigidity diagnostics of a 4x4 matrix.
 
     ``rigid`` uses the same per-element tolerance as the shared planner, so a
@@ -75,7 +82,7 @@ def rigid_metrics(matrix, *, atol=RIGID_ATOL):
     }
 
 
-def project_transform(matrix):
+def project_transform(matrix: FloatArray) -> tuple[FloatArray, float]:
     """Return the nearest proper rigid transform and the correction magnitude.
 
     The rotation is replaced by the closest orthonormal matrix (SVD), with the
@@ -103,17 +110,17 @@ class NormalizedTransform:
     """A validated 4x4 transform with both its input and meter form kept."""
 
     name: str
-    matrix_input: np.ndarray
-    matrix_m: np.ndarray
+    matrix_input: FloatArray
+    matrix_m: FloatArray
     unit: str
     policy: str
-    metrics: dict
-    input_metrics: dict
+    metrics: Record
+    input_metrics: Record
     projected: bool = False
     correction: float = 0.0
 
 
-def _exactly_rigid(matrix, atol=1e-12):
+def _exactly_rigid(matrix: FloatArray, atol: float = 1e-12) -> bool:
     import numpy as np
 
     gram = matrix[:3, :3].T @ matrix[:3, :3]
@@ -124,7 +131,7 @@ def _exactly_rigid(matrix, atol=1e-12):
     )
 
 
-def normalize_transform(value, name, *, unit="mm", policy="report"):
+def normalize_transform(value: object, name: str, *, unit: str = "mm", policy: str = "report") -> NormalizedTransform:
     """Validate one 4x4 matrix and express its translation in meters.
 
     ``value`` is read in ``unit`` ("mm" or "m"). Under ``policy="project"`` the
@@ -187,11 +194,11 @@ def normalize_transform(value, name, *, unit="mm", policy="report"):
     )
 
 
-def _identity_mm():
+def _identity_mm() -> list[list[float]]:
     return [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
 
 
-def compose_camera_mount(camera, robot=None):
+def compose_camera_mount(camera: Record, robot: Record | None = None) -> tuple[FloatArray, Record]:
     """Compose ``T_flange<-camera = T_flange<-TCP @ T_TCP<-camera``.
 
     ``camera["hand_eye"]`` holds the archived result and ``robot["tool"]`` holds
@@ -242,14 +249,14 @@ def compose_camera_mount(camera, robot=None):
     return mount, report
 
 
-def declared_base_frame(robot):
+def declared_base_frame(robot: Record | None) -> Record | None:
     """Return the declared model-base to controller-base relation, if any."""
     import numpy as np
 
     block = (robot or {}).get("base")
     if not isinstance(block, dict) or "T_model_base_controller_base_mm" not in block:
         return None
-    values = np.array(block["T_model_base_controller_base_mm"], dtype=float)
+    values = np.array(block["T_model_base_controller_base_mm"], dtype=np.float64)
     metrics = rigid_metrics(values)
     if not metrics["rigid"]:
         raise CalibrationError(
@@ -266,11 +273,11 @@ def declared_base_frame(robot):
     }
 
 
-def euler_zyx_matrix(pose_mm_deg):
+def euler_zyx_matrix(pose_mm_deg: ArrayLike) -> FloatArray:
     """Build a 4x4 from ``[x, y, z, rx, ry, rz]`` with R = Rz(rz) Ry(ry) Rx(rx)."""
     import numpy as np
 
-    values = np.asarray(pose_mm_deg, dtype=float)
+    values = np.asarray(pose_mm_deg, dtype=np.float64)
     if values.shape != (6,) or not np.isfinite(values).all():
         raise CalibrationError("Expected six finite values [x, y, z, rx, ry, rz]")
     rx, ry, rz = np.radians(values[3:])
@@ -290,7 +297,9 @@ def euler_zyx_matrix(pose_mm_deg):
     return matrix
 
 
-def frame_report(config=None, joints_deg=None, controller_tcp=None):
+def frame_report(
+    config: str | Path | None = None, joints_deg: ArrayLike | None = None, controller_tcp: ArrayLike | None = None
+) -> Record:
     """Describe the calibration chain and, optionally, one simulated pose.
 
     ``controller_tcp`` is the controller's base-frame TCP pose ``[x, y, z, rx,
@@ -325,7 +334,7 @@ def frame_report(config=None, joints_deg=None, controller_tcp=None):
         report["base_declared"] = base
 
     kinematics = Kinematics(ROOT / robot["urdf"], robot["flange_link"], robot["base_position_B_m"])
-    q = np.radians(joints_deg) if joints_deg is not None else np.array(robot["home_q_rad"], dtype=float)
+    q = np.radians(joints_deg) if joints_deg is not None else np.array(robot["home_q_rad"], dtype=np.float64)
     T_BF = kinematics.fk(q)
     T_BC = T_BF @ mount
     report["pose"] = {
@@ -341,9 +350,9 @@ def frame_report(config=None, joints_deg=None, controller_tcp=None):
             raise CalibrationError("controller_tcp requires camera.hand_eye")
         T_base_tcp = euler_zyx_matrix(controller_tcp)
         T_base_tcp[:3, 3] /= 1000.0
-        T_base_camera = T_base_tcp @ np.array(hand_eye["T_tcp_camera_m"], dtype=float)
+        T_base_camera = T_base_tcp @ np.array(hand_eye["T_tcp_camera_m"], dtype=np.float64)
         report["controller"] = {
-            "tcp_mm_deg": np.asarray(controller_tcp, dtype=float).tolist(),
+            "tcp_mm_deg": np.asarray(controller_tcp, dtype=np.float64).tolist(),
             "camera_position_base_mm": (T_base_camera[:3, 3] * 1000).tolist(),
         }
         offset = (T_BC[:3, 3] - T_base_camera[:3, 3]) * 1000
@@ -356,7 +365,7 @@ def frame_report(config=None, joints_deg=None, controller_tcp=None):
     return report
 
 
-def format_frame_report(report):
+def format_frame_report(report: Record) -> str:
     """Render a :func:`frame_report` dictionary as indented text."""
     lines = []
     source = report["camera_mount_source"]

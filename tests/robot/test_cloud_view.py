@@ -17,7 +17,7 @@ class ProjectionTests(TestCase):
     def test_fit_keeps_scene_in_view_as_camera_orbits_the_same_target(self):
         view = OrbitView.fit(LOW, HIGH, SIZE)
         target = view.target.copy()
-        corners = np.array(list(product(*zip(LOW, HIGH))))
+        corners = np.array(list(product(*zip(LOW, HIGH, strict=False))))
         for delta in ([0, 0], [200, 80], [-400, -120]):
             view.rotate(delta)
             pixels, _ = view.project(corners, SIZE)
@@ -189,7 +189,7 @@ class CloudInteractionTests(TestCase):
         self.view.views[None] = orbit
         xy = self.view.food[:, :2].copy()
         (_, _), (top, position) = list(self.view.projected_handles())
-        delta = self.view.pixels([top.xyz + [0, 0, 25], top.xyz])
+        delta = self.view.pixels([np.add(top.xyz, [0, 0, 25]), top.xyz])
         self.drag_from(position, *(delta[0] - delta[1]))
         np.testing.assert_allclose(self.view.food[:, 2], [140.0, 240.0])
 

@@ -1,0 +1,22 @@
+# Repository labels; apply with `gh label create` or the GitHub UI.
+- name: dependencies
+  color: "0366d6"
+  description: Dependency updates
+- name: github-actions
+  color: "5319e7"
+  description: GitHub Actions maintenance
+- name: python
+  color: "2b7489"
+  description: Python tooling and dependencies
+- name: release-tooling
+  color: "0e8a16"
+  description: semantic-release and commitlint tooling
+- name: security
+  color: "d93f0b"
+  description: Security scanning and hardening
+- name: template
+  color: "fbca04"
+  description: Template surface or instantiation changes
+- name: scaffold-fork
+  color: "e99695"
+  description: Declared tolerated fork of the template surface

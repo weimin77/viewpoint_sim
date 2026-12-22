@@ -419,7 +419,11 @@ def validate_config(pyproject: dict[str, Any], root: Path = ROOT) -> dict[str, A
         if not web and ".gui.web" in target_text:
             _err(messages, f"project.scripts.{script_name}: web entry point declared while gui.web=false")
     if desktop:
-        if "pyside6-essentials" not in desktop_deps or "pyqtgraph" not in desktop_deps:
+        # The standard-library interface needs only the renderer and image codec.
+        stdlib_ui = (project.get("scripts") or {}).get("viewpoint-desktop") == (
+            "viewpoint.gui.desktop.app:launch"
+        ) and {"mujoco", "pillow"} <= set(desktop_deps)
+        if not stdlib_ui and ("pyside6-essentials" not in desktop_deps or "pyqtgraph" not in desktop_deps):
             _err(
                 messages,
                 "tool.pyseed.gui.desktop=true requires optional-dependencies.desktop with "
@@ -434,7 +438,11 @@ def validate_config(pyproject: dict[str, Any], root: Path = ROOT) -> dict[str, A
         if not (root / f"src/{import_name}/gui/desktop").is_dir():
             _err(messages, f"tool.pyseed.gui.desktop=true requires src/{import_name}/gui/desktop/")
     if web:
-        if "streamlit" not in web_deps:
+        # The standard-library interface needs only the renderer and image codec.
+        stdlib_ui = (project.get("scripts") or {}).get("viewpoint-web") == (
+            "viewpoint.gui.web.app:serve"
+        ) and {"mujoco", "pillow"} <= set(web_deps)
+        if not stdlib_ui and ("streamlit" not in web_deps):
             _err(
                 messages,
                 "tool.pyseed.gui.web=true requires optional-dependencies.web with streamlit",
@@ -519,6 +527,7 @@ def validate_config(pyproject: dict[str, Any], root: Path = ROOT) -> dict[str, A
             "license": license_value,
             "requires_python": project.get("requires-python", ""),
             "scripts": dict(project.get("scripts") or {}),
+            "entry_points": dict(project.get("entry-points") or {}),
         },
         "schema": schema,
         "is_template": is_template,

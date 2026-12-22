@@ -2,14 +2,15 @@ import copy
 import json
 import tempfile
 import unittest
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import numpy as np
+from defusedxml import ElementTree as ET
 from PIL import Image
 
+from viewpoint import __version__
 from viewpoint.acquisition.capture import inspect_capture, save_capture
 from viewpoint.core import geometry as shared_geometry
 from viewpoint.core.geometry import box_vertices, inv, look_at, project
@@ -173,6 +174,8 @@ class MuJoCoWorldTests(unittest.TestCase):
             with World(cfg) as world:
                 summary = run(world, folder, on_capture=on_capture)
             self.assertTrue(summary["complete"])
+            report = (folder / "report.html").read_text(encoding="utf-8")
+            self.assertIn(f"MUJOCO SIMULATION {__version__}", report)
             viewport = SceneViewport(Mock(), Mock(), Mock())
             try:
                 with (
@@ -235,7 +238,7 @@ class MuJoCoWorldTests(unittest.TestCase):
         w = self.world
         _, _, ids = w.render(self.T)
         reference = w.isolated_food_masks(self.T)
-        for body, mask in zip(w.food_ids, reference):
+        for body, mask in zip(w.food_ids, reference, strict=False):
             self.assertGreater(mask.sum(), 100)
             self.assertLessEqual((ids == body).sum(), mask.sum())
         self.assertTrue(all(w.model.geom_group[g] == 2 for g in w.food_geoms))

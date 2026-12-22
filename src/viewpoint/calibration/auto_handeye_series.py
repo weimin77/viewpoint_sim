@@ -12,19 +12,19 @@ Without ``--execute`` it only prints the station plan.
 
 import argparse
 import json
-import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic, sleep
 
 import numpy as np
 
-ROOT = Path.cwd()
-
+from viewpoint.acquisition.real_capture import RemoteCapture
 from viewpoint.robot.robot_link import Link
 from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import load_config
 from viewpoint.simulation.kinematics import Kinematics
+
+ROOT = Path.cwd()
 
 SIGNS = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
 OFFSETS_DEG = np.array([0.0, 90.0, 0.0, 90.0, 0.0, 0.0])
@@ -127,19 +127,12 @@ def main(argv=None):
                 target[joint] += delta
             label = "base" if joint is None else f"J{joint + 1}{delta:+.1f}"
             if joint is None:
-                angles = base.copy()
                 reply = ""
             else:
-                angles, error, reply = move_to(link, target, lower_deg, upper_deg, args)
+                _angles, error, reply = move_to(link, target, lower_deg, upper_deg, args)
             before = np.array(link.exchange("get_angles"), dtype=float)
             tag = f"pose_{index:02d}"
-            subprocess.run(
-                ["ssh", args.ssh, f"python3 {REMOTE_SCRIPT} --tag {tag} --out {REMOTE_DIR}"],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            subprocess.run(["scp", "-q", f"{args.ssh}:{REMOTE_DIR}/{tag}.png", str(out / f"{tag}.png")], check=True)
+            RemoteCapture(args.ssh, REMOTE_SCRIPT, REMOTE_DIR, out).grab(tag)
             after = np.array(link.exchange("get_angles"), dtype=float)
             drift = float(np.max(np.abs(after - before)))
             if drift > args.drift_deg:
@@ -150,7 +143,7 @@ def main(argv=None):
             record = {
                 "index": index,
                 "label": label,
-                "captured_utc": datetime.now(timezone.utc).isoformat(),
+                "captured_utc": datetime.now(UTC).isoformat(),
                 "joints_deg": before.tolist(),
                 "joints_model_deg": (SIGNS * before + OFFSETS_DEG).tolist(),
                 "tcp_pose_mm_deg": [float(value) for value in tcp],
@@ -167,13 +160,13 @@ def main(argv=None):
         # Return to the base pose so the arm does not stay at an extreme.
         move_to(link, base, lower_deg, upper_deg, args)
         print("returned to base pose")
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:
         print(f"ABORT: {error}")
         try:
             reply = link.send("task_stop()\n")
             print(f"task_stop reply: {reply!r}")
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as stop_error:
+            print(f"Unable to confirm task_stop: {stop_error}")
         return 1
     finally:
         log = out / "poses.jsonl"

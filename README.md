@@ -2,6 +2,10 @@
 
 用同一套视点采样和筛选算法驱动 MuJoCo 仿真与 myCobot Pro 630 工作站。基础包只依赖 NumPy 和 SciPy。建议使用 Python 3.12，支持范围为 3.11 至 3.13。
 
+[中文手册与构建方法](docs/README.md) · [Web GUI 操作指南](docs/sphinx/source/components/web.rst) · [六视点实验](docs/sphinx/source/export.rst) · [演示配置](docs/sphinx/source/demo.json)
+
+![Web GUI 仿真采集实录，机械臂移动到不同视点并更新腕部相机预览](docs/sphinx/source/media/capture.gif)
+
 ## 快速开始
 
 在项目根目录运行以下命令。Windows 的虚拟环境解释器为 `.venv\Scripts\python.exe`。
@@ -41,12 +45,15 @@ viewpoint gui
 
 ## 开发验证
 
+界面通过安装时注册的入口加载服务。从旧版切换后请在当前虚拟环境重新执行下方安装命令。远程抓图使用系统的 ssh 和 scp，默认超时 60 秒。主机填写 SSH 别名或 user@host，脚本和输出路径使用不含空格的常规路径。
+
 ```bash
-python -m pip install -e '.[dev,test]'
-python -m unittest discover -s tests
-ruff check --select F,I src tests
-ruff format --check src tests
+python -m pip install -e '.[dev,test,docs]'
+python .github/misc/gates.py selfcheck
+python .github/misc/gates.py test
+python .github/misc/gates.py lint
+python .github/misc/gates.py types
 python -m build
 ```
 
-构建后端和配置校验来自 Pyseed。为保留 Tk 和内置 HTTP 界面，构建后端会包含 gui 子包，并限制源码分发收录的目录。CI 在 Linux 构建并测试 wheel，不发布制品。业务代码沿用 [MIT](LICENSE-MIT)，模板部分保留 [Apache-2.0](LICENSE) 和 [NOTICE](NOTICE)，模型和字体附有各自的许可文件。
+为保留 Tk 和内置 HTTP 界面，构建后端会包含 gui 子包，并限制源码分发收录的目录。CI 测试矩阵覆盖 Linux、Windows 和 macOS 的 Python 3.11 至 3.13。自动发布与独立 GUI 打包默认关闭。业务代码沿用 [MIT](docs/licenses/LICENSE-MIT)，模板部分保留 [Apache-2.0](LICENSE) 和 [NOTICE](NOTICE)，模型和字体附有各自的许可文件。

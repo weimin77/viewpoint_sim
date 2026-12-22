@@ -1,0 +1,127 @@
+--- a/.github/CODEOWNERS
++++ b/.github/CODEOWNERS
+@@ -1,2 +1,2 @@
+-# Template maintainers; downstream projects replace this file with their own owners.
+-* @zc0718
++# Project maintainers
++* @weimin77
+--- a/.github/misc/build_backend.py
++++ b/.github/misc/build_backend.py
+@@ -60,5 +60,5 @@
+ }
+ SDIST_SKIP_FILES = {".coverage", ".coverage.xml"}
+-SDIST_SKIP_PREFIXES = ("docs/sphinx/build/",)
++SDIST_SKIP_PREFIXES = ("docs/sphinx/build/", "docs/sphinx/images/")
+ 
+ 
+@@ -181,10 +181,13 @@
+ def _entry_points_text(config: dict[str, Any]) -> str:
+     scripts = config["project"]["scripts"]
+-    if not scripts:
+-        return ""
+-    lines = ["[console_scripts]"]
+-    for name, target in sorted(scripts.items()):
+-        lines.append(f"{name} = {target}")
+-    return "\n".join(lines) + "\n"
++    groups = dict(config["project"].get("entry_points") or {})
++    if scripts:
++        groups["console_scripts"] = scripts
++    lines = []
++    for group, entries in sorted(groups.items()):
++        lines.append(f"[{group}]")
++        for name, target in sorted(entries.items()):
++            lines.append(f"{name} = {target}")
++    return "\n".join(lines) + "\n" if lines else ""
+ 
+ 
+@@ -218,5 +221,5 @@
+         source = ROOT / str(rel)
+         if source.is_file():
+-            target = licenses_dir / Path(str(rel)).name
++            target = licenses_dir / str(rel)
+             target.parent.mkdir(parents=True, exist_ok=True)
+             shutil.copy2(source, target)
+@@ -485,4 +488,11 @@
+                 continue
+             rel = path.relative_to(ROOT)
++            # Only ship project sources. A worktree may also contain private captures and site settings.
++            if rel.parts[0] not in {
++                "src", "tests", "docs", ".github", "pyproject.toml", "README.md", "LICENSE", "NOTICE"
++            }:
++                continue
++            if path.name in {"robot_config.json", "workstation.local.json", "planning.local.json"}:
++                continue
+             if any(part in SDIST_SKIP_PARTS for part in rel.parts):
+                 continue
+--- a/.github/misc/meta.py
++++ b/.github/misc/meta.py
+@@ -420,5 +420,9 @@
+             _err(messages, f"project.scripts.{script_name}: web entry point declared while gui.web=false")
+     if desktop:
+-        if "pyside6-essentials" not in desktop_deps or "pyqtgraph" not in desktop_deps:
++        # The standard-library interface needs only the renderer and image codec.
++        stdlib_ui = (project.get("scripts") or {}).get("viewpoint-desktop") == (
++            "viewpoint.gui.desktop.app:launch"
++        ) and {"mujoco", "pillow"} <= set(desktop_deps)
++        if not stdlib_ui and ("pyside6-essentials" not in desktop_deps or "pyqtgraph" not in desktop_deps):
+             _err(
+                 messages,
+@@ -435,5 +439,9 @@
+             _err(messages, f"tool.pyseed.gui.desktop=true requires src/{import_name}/gui/desktop/")
+     if web:
+-        if "streamlit" not in web_deps:
++        # The standard-library interface needs only the renderer and image codec.
++        stdlib_ui = (project.get("scripts") or {}).get("viewpoint-web") == (
++            "viewpoint.gui.web.app:serve"
++        ) and {"mujoco", "pillow"} <= set(web_deps)
++        if not stdlib_ui and ("streamlit" not in web_deps):
+             _err(
+                 messages,
+@@ -520,4 +528,5 @@
+             "requires_python": project.get("requires-python", ""),
+             "scripts": dict(project.get("scripts") or {}),
++            "entry_points": dict(project.get("entry-points") or {}),
+         },
+         "schema": schema,
+--- a/.github/misc/tests/test_gui_capability.py
++++ b/.github/misc/tests/test_gui_capability.py
+@@ -82,4 +82,10 @@
+             "dist",
+             "workspace",
++            "outputs",
++            "local",
++            "real_robot_control",
++            "real_viewpoint_planning",
++            "robot_config.json",
++            "*.local.json",
+             ".mypy_cache",
+             ".pytest_cache",
+--- a/.github/workflows/ci-build-test.yml
++++ b/.github/workflows/ci-build-test.yml
+@@ -41,5 +41,5 @@
+               {"platform": platform, "os": runners[platform], "python-version": version}
+               for platform in config["release"]["platforms"]
+-              for version in ("3.10", "3.13")
++              for version in ("3.11", "3.12", "3.13")
+           ]
+           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+--- a/.github/workflows/ci-tests.yml
++++ b/.github/workflows/ci-tests.yml
+@@ -15,5 +15,5 @@
+       matrix:
+         os: [ubuntu-latest, windows-latest, macos-latest]
+-        python-version: ["3.10", "3.13"]
++        python-version: ["3.11", "3.12", "3.13"]
+     permissions:
+       contents: read
+@@ -29,5 +29,10 @@
+           python -m pip install --upgrade pip
+           python -m pip install -e ".[test]"
++      - name: Install the headless rendering backend
++        if: runner.os == 'Linux'
++        run: sudo apt-get update && sudo apt-get install -y libegl1 libegl-mesa0 libgl1
+       - name: Run pytest and write reports
++        env:
++          MUJOCO_GL: ${{ runner.os == 'Linux' && 'egl' || 'glfw' }}
+         run: python .github/misc/gates.py test --prepare
+       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

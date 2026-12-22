@@ -15,6 +15,7 @@ Everything degrades quietly. If Tk is missing or there is no display, ``Controls
 reports ``ok == False`` and replay falls back to ``--speed``.
 """
 
+import contextlib
 import time
 
 FRAME_DT = 0.025  # ~40 fps, the preview's wall-clock frame budget
@@ -160,10 +161,8 @@ class Controls:
             self._build(tk, root, title or "Replay controls")
         except Exception as error:  # pragma: no cover
             self.error = str(error)
-            try:
+            with contextlib.suppress(Exception):
                 root.destroy()
-            except Exception:
-                pass
             self.root = None
             return
         self.root = root
@@ -259,10 +258,8 @@ class Controls:
 
     # -- callbacks ---------------------------------------------------------
     def _on_speed(self, value):
-        try:
+        with contextlib.suppress(TypeError, ValueError):
             self.state.speed = float(value)
-        except (TypeError, ValueError):
-            pass
         self._refresh()
 
     def _reset(self):
@@ -319,10 +316,8 @@ class Controls:
             if self.state.ui is self:
                 self.state.ui = None
             return
-        try:
+        with contextlib.suppress(Exception):
             self.root.destroy()
-        except Exception:
-            pass
         self.root = None
         if self.state.ui is self:
             self.state.ui = None

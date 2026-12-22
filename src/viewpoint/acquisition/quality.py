@@ -116,7 +116,7 @@ def assess(z, body, reference, food_ids, names, cfg):
     valid = depth_valid_mask(z, body, cfg)
     labels = instance_labels(body, food_ids)
     metrics, reasons = [], []
-    for instance, (bid, ref) in enumerate(zip(food_ids, reference), 1):
+    for instance, (bid, ref) in enumerate(zip(food_ids, reference, strict=False), 1):
         mask = body == bid
         metric = food_metric(instance, names[bid], mask, ref, valid)
         metrics.append(metric)

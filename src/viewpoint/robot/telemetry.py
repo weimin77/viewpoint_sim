@@ -243,8 +243,8 @@ class LiveTwin:
     def _worker(self):
         import mujoco
 
-        from viewpoint.gui.web.web_image import jpeg
-        from viewpoint.gui.web.web_scene import set_camera_preset, update_scene
+        from viewpoint.simulation.web_image import jpeg
+        from viewpoint.simulation.web_scene import set_camera_preset, update_scene
         from viewpoint.simulation.world import World
 
         try:

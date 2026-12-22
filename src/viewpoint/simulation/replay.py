@@ -3,6 +3,7 @@
 import json
 import sys
 import time
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -27,7 +28,7 @@ def _kinematic_view(world, motion, path, state, edge_duration):
     Pause, restart and quit all arrive through ``state.step()`` so this mode
     cannot drift from the physics one.
     """
-    for a, b in zip(path, path[1:]):
+    for a, b in pairwise(path):
         a, b = np.array(a), np.array(b)
         duration = max(edge_duration(float(np.max(np.abs(b - a))), motion), 1e-9)
         u = 0.0
@@ -101,7 +102,7 @@ def replay(
                         if physics:
                             world.execute(path)
                         elif gif:
-                            for a, b in zip(path, path[1:]):
+                            for a, b in pairwise(path):
                                 for q in interpolate(np.array(a), np.array(b), 0.16):
                                     world.set_q(q)
                                     scene = Image.fromarray(world.overview()).resize((660, 440))

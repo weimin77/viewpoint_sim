@@ -1,0 +1,171 @@
+name: GUI package
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      desktop: ${{ steps.meta.outputs.desktop }}
+      web: ${{ steps.meta.outputs.web }}
+      desktop_matrix: ${{ steps.meta.outputs.desktop_matrix }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Read GUI configuration from pyproject.toml
+        id: meta
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sys
+
+          sys.path.insert(0, ".github/misc")
+          import meta
+
+          config = meta.load_config()
+          runners = {
+              "linux": "ubuntu-latest",
+              "windows": "windows-latest",
+              "macos": "macos-latest",
+          }
+          desktop = bool(config["gui"]["desktop"])
+          web = bool(config["gui"]["web"])
+          matrix = (
+              [
+                  {"platform": platform, "os": runners[platform]}
+                  for platform in config["release"]["platforms"]
+              ]
+              if desktop
+              else []
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+              handle.write(f"desktop={'true' if desktop else 'false'}\n")
+              handle.write(f"web={'true' if web else 'false'}\n")
+              handle.write(f"desktop_matrix={json.dumps({'include': matrix})}\n")
+          print(f"desktop={desktop} web={web} platforms={config['release']['platforms']}")
+          PY
+      - name: Validate GUI independence contract
+        run: python .github/misc/gates.py gui-contract
+      - name: Report when GUI legs are disabled
+        if: steps.meta.outputs.desktop == 'false' && steps.meta.outputs.web == 'false'
+        run: 'echo "::notice::tool.pyseed.gui.desktop and gui.web are false; :art: selected no GUI legs"'
+
+  desktop:
+    name: desktop (${{ matrix.platform }})
+    needs: prepare
+    if: needs.prepare.outputs.desktop == 'true'
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.desktop_matrix) }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Install desktop build toolchain
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[desktop]" pyinstaller
+      - name: Install Linux runtime libraries
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg-dev libdbus-1-3 libegl1 libfontconfig1 libfreetype6 libgl1 libx11-6 libxcb-cursor0 libxcb1 libxext6 libxkbcommon0 libxrender1
+      - name: Install WiX toolset (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command candle -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset --no-progress -y
+          }
+          $wix = Get-ChildItem "C:\Program Files (x86)\WiX Toolset*" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($wix) {
+            Write-Output "$($wix.FullName)\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          }
+      - name: Build and smoke desktop package
+        shell: bash
+        env:
+          DESKTOP_PLATFORM: ${{ matrix.platform }}
+        run: python .github/misc/gates.py package desktop --platform "$DESKTOP_PLATFORM"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: success()
+        with:
+          name: gui-desktop-${{ matrix.platform }}
+          path: |
+            dist/*.deb
+            dist/*.dmg
+            dist/*.msi
+          if-no-files-found: error
+
+  web-docker:
+    name: web (docker)
+    needs: prepare
+    if: needs.prepare.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Build and smoke Docker web container
+        run: |
+          python .github/misc/gates.py config
+          python .github/misc/gates.py gui-contract
+          python .github/misc/gates.py package web --engine docker
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: success()
+        with:
+          name: gui-web-docker
+          path: dist/*web.tar
+          if-no-files-found: ignore
+
+  web-podman:
+    name: web (podman)
+    needs: prepare
+    if: needs.prepare.outputs.web == 'true' && vars.PYSEED_GUI_PODMAN == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Install Podman
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends podman
+      - name: Build and smoke Podman web container
+        run: |
+          python .github/misc/gates.py config
+          python .github/misc/gates.py gui-contract
+          python .github/misc/gates.py package web --engine podman
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: success()
+        with:
+          name: gui-web-podman
+          path: dist/*web.tar
+          if-no-files-found: ignore

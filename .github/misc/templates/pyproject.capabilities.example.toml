@@ -1,0 +1,39 @@
+# Non-active capability example; copy relevant tables into the single pyproject.toml.
+# The template itself ships with all capability switches disabled (pure Python).
+
+# --- Cython source protection (requires Cython in [build-system].requires) ---
+# [tool.pyseed.cython]
+# scope = ["src/<import_name>/_private/core.py"]
+
+# --- Foreign language extensions with .pyi stubs ---
+# [tool.pyseed.foreign]
+# extensions = [
+#   { module = "<import_name>._native._native_c", language = "c",
+#     sources = ["src/<import_name>/_native/c/module.c", "src/<import_name>/_native/c/api.c"],
+#     headers = ["src/<import_name>/_native/c/api.h"],
+#     stub = "src/<import_name>/_native/_native_c.pyi" },
+#   { module = "<import_name>._native._fast", language = "cython",
+#     sources = ["src/<import_name>/_native/cython/_fast.pyx"],
+#     stub = "src/<import_name>/_native/_fast.pyi" },
+# ]
+
+# --- SWIG external API targets (requires a C ABI source above) ---
+# [tool.pyseed.interop]
+# backend = "swig"
+# targets = [
+#   { language = "csharp", interface = "src/<import_name>/_native/swig/_api.i",
+#     module = "<import_name>_api", namespace = "Example", output = "<package>-api" },
+# ]
+
+# --- Desktop and web GUI legs (enable the extras/scripts together with gui flags) ---
+# [project.optional-dependencies]
+# desktop = ["PySide6-Essentials", "pyqtgraph"]
+# web = ["streamlit"]
+#
+# [project.scripts]
+# "<dist_name>-desktop" = "<import_name>.gui.desktop.app:main"
+# "<dist_name>-web" = "<import_name>.gui.web.app:main"
+#
+# [tool.pyseed.gui]
+# desktop = true
+# web = true

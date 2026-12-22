@@ -59,7 +59,7 @@ SDIST_SKIP_PARTS = {
     "workspace",
 }
 SDIST_SKIP_FILES = {".coverage", ".coverage.xml"}
-SDIST_SKIP_PREFIXES = ("docs/sphinx/build/",)
+SDIST_SKIP_PREFIXES = ("docs/sphinx/build/", "docs/sphinx/images/")
 
 
 def _config() -> dict[str, Any]:
@@ -81,7 +81,16 @@ def _has_native(config: dict[str, Any]) -> bool:
 def _wheel_skip_parts(rel_parts: tuple[str, ...], config: dict[str, Any]) -> bool:
     if any(part in SKIP_WHEEL_PARTS for part in rel_parts):
         return True
-    # Viewpoint uses Tk and stdlib HTTP, independent of the optional Qt/Streamlit bundles.
+    if rel_parts and rel_parts[0] == "gui":
+        desktop = bool(config["gui"]["desktop"])
+        web = bool(config["gui"]["web"])
+        if not desktop and not web:
+            return True
+        if len(rel_parts) >= 2:
+            if rel_parts[1] == "desktop" and not desktop:
+                return True
+            if rel_parts[1] == "web" and not web:
+                return True
     return False
 
 
@@ -171,12 +180,15 @@ def _metadata_text(config: dict[str, Any]) -> str:
 
 def _entry_points_text(config: dict[str, Any]) -> str:
     scripts = config["project"]["scripts"]
-    if not scripts:
-        return ""
-    lines = ["[console_scripts]"]
-    for name, target in sorted(scripts.items()):
-        lines.append(f"{name} = {target}")
-    return "\n".join(lines) + "\n"
+    groups = dict(config["project"].get("entry_points") or {})
+    if scripts:
+        groups["console_scripts"] = scripts
+    lines = []
+    for group, entries in sorted(groups.items()):
+        lines.append(f"[{group}]")
+        for name, target in sorted(entries.items()):
+            lines.append(f"{name} = {target}")
+    return "\n".join(lines) + "\n" if lines else ""
 
 
 def _dist_info_name(config: dict[str, Any]) -> str:
@@ -208,7 +220,7 @@ def _write_dist_info(directory: Path, config: dict[str, Any], *, record: bool = 
     for rel in project.get("license-files") or []:
         source = ROOT / str(rel)
         if source.is_file():
-            target = licenses_dir / Path(str(rel)).name
+            target = licenses_dir / str(rel)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
     if not record:
@@ -475,8 +487,10 @@ def build_sdist(sdist_directory: str, config_settings: dict[str, Any] | None = N
             if not path.is_file():
                 continue
             rel = path.relative_to(ROOT)
-            # Ship only known project sources, never site configurations or captures.
-            if rel.parts[0] not in {"src", "tests", "docs", ".github", "pyproject.toml", "README.md", "LICENSE", "LICENSE-MIT", "NOTICE"}:
+            # Only ship project sources. A worktree may also contain private captures and site settings.
+            if rel.parts[0] not in {
+                "src", "tests", "docs", ".github", "pyproject.toml", "README.md", "LICENSE", "NOTICE"
+            }:
                 continue
             if path.name in {"robot_config.json", "workstation.local.json", "planning.local.json"}:
                 continue

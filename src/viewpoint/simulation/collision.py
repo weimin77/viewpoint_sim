@@ -21,10 +21,9 @@ self-collision, so adjacent links that merely share a joint axis are not
 reported as touching.
 """
 
-import xml.etree.ElementTree as ElementTree
-
 import mujoco
 import numpy as np
+from defusedxml import ElementTree
 
 
 def excluded_body_pairs(xml_text, body_id):

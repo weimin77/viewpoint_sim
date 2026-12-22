@@ -4,8 +4,7 @@ import tkinter as tk
 from functools import partial
 from tkinter import ttk
 
-from viewpoint.gui.desktop import widgets as sim_ui
-
+from .. import widgets as sim_ui
 from .cloud_view import CloudView
 
 

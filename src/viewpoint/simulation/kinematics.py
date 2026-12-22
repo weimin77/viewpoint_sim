@@ -3,10 +3,10 @@
 FK uses URDF link frames, never the inertial/center-of-mass frame.
 """
 
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
+from defusedxml import ElementTree as ET
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 
@@ -51,7 +51,7 @@ class Kinematics:
         if not jacobian:
             return T
         J = np.zeros((6, len(q)))
-        for i, (axis, p) in enumerate(zip(axes, origins)):
+        for i, (axis, p) in enumerate(zip(axes, origins, strict=False)):
             J[:3, i] = np.cross(axis, T[:3, 3] - p)
             J[3:, i] = axis
         return T, J

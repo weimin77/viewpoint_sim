@@ -110,7 +110,7 @@ class WorkcellTests(TestCase):
         stream = Mock()
         images = {"rgb": np.zeros((2, 2, 3), dtype=np.uint8)}
         stream.capture.side_effect = [
-            ({"T_CD": T_CD.tolist()}, images, (frame, colors)) for frame in (points, points + [0, 0, 0.2])
+            ({"T_CD": T_CD.tolist()}, images, (frame, colors)) for frame in (points, np.add(points, [0, 0, 0.2]))
         ]
         with (
             TemporaryDirectory() as directory,
@@ -134,7 +134,7 @@ class WorkcellTests(TestCase):
                 import_scene(output, "mm")
             matrix = transform([0, 0, 0], [10, -20, 30])
             registered = import_scene(output, "mm", matrix)
-            np.testing.assert_allclose(registered.xyz_mm, np.array(expected) + [10, -20, 30], atol=1e-9)
+            np.testing.assert_allclose(registered.xyz_mm, np.add(expected, [10, -20, 30]), atol=1e-9)
 
     def test_save_workcell_frame_is_directly_importable_and_failed_write_preserves_file(self):
         scene = Scene(np.arange(12).reshape(4, 3), np.zeros((4, 3), dtype=np.uint8))
@@ -148,9 +148,11 @@ class WorkcellTests(TestCase):
                 path.write_bytes(b"incomplete data")
                 raise OSError("write interrupted")
 
-            with patch("viewpoint.robot.workcell.write_ply", side_effect=failed_write):
-                with self.assertRaisesRegex(OSError, "write interrupted"):
-                    save_cloud_file(output, scene, camera_frame=False)
+            with (
+                patch("viewpoint.robot.workcell.write_ply", side_effect=failed_write),
+                self.assertRaisesRegex(OSError, "write interrupted"),
+            ):
+                save_cloud_file(output, scene, camera_frame=False)
             self.assertEqual(output.read_bytes(), original)
             self.assertEqual(list(Path(directory).iterdir()), [output])
 
@@ -166,7 +168,7 @@ class WorkcellTests(TestCase):
             self.assertAlmostEqual(camera_z, 0.095 + [0.261, 0.36][point.height_index])
 
     def test_pose_summary_reports_when_small_sampling_bounds_leave_one_pose_per_layer(self):
-        from viewpoint.gui.desktop.workstation.app import plan_summary
+        from viewpoint.service.settings import plan_summary
 
         scene = SimpleNamespace(rectification=Rectification(RGB), planning_config=planning_config())
         layers = [(261.0, 3), (360.0, 3), (420.0, 3)]
@@ -201,7 +203,7 @@ class WorkcellTests(TestCase):
         self.assertEqual(raw["camera"]["rgb"]["fx"], 330)
         self.assertEqual(raw["sampling"]["x_B"], [245, 475])
         frustums = pose_frustums(points, raw["camera"]["rgb"])
-        for point, vertices in zip(points, frustums):
+        for point, vertices in zip(points, frustums, strict=False):
             camera = np.asarray(point.candidate.T_BC_target)
             np.testing.assert_allclose(vertices[0], camera[:3, 3] * 1000)
             distances = (vertices[1:] - vertices[0]) @ camera[:3, 2]
@@ -230,7 +232,7 @@ class WorkcellTests(TestCase):
         try:
             import cv2  # noqa: F401
 
-            from viewpoint.gui.desktop.workstation.capture import collect
+            from viewpoint.service.capture import collect
         except ImportError:
             self.skipTest("Requires the desktop extra and simulation assets")
         cfg, points, _ = prepared_plan(intrinsics={**RGB, "fx": 355, "fy": 350})
@@ -256,7 +258,7 @@ class WorkcellTests(TestCase):
         events = []
         with (
             TemporaryDirectory() as temp,
-            patch("viewpoint.gui.desktop.workstation.capture.open_realsense", return_value=nullcontext(stream)),
+            patch("viewpoint.service.capture.open_realsense", return_value=nullcontext(stream)),
             patch.multiple("viewpoint.robot.controller", monotonic=clock.monotonic, sleep=clock.sleep),
         ):
             output = Path(temp) / "capture"
@@ -276,7 +278,7 @@ class WorkcellTests(TestCase):
             self.assertEqual(plan["points"][0]["T_BC_target"], points[0].candidate.T_BC_target)
 
     def test_incompatible_rgb_size_fails_before_walking(self):
-        from viewpoint.gui.desktop.workstation.capture import collect
+        from viewpoint.service.capture import collect
 
         cfg, points, _ = prepared_plan()
         camera = {
@@ -292,10 +294,8 @@ class WorkcellTests(TestCase):
         stream.capture.return_value = (camera, {}, None)
         with (
             TemporaryDirectory() as temp,
-            patch(
-                "viewpoint.gui.desktop.workstation.capture.open_realsense", return_value=nullcontext(stream)
-            ) as open_camera,
-            patch("viewpoint.gui.desktop.workstation.capture.execute_connected") as execute,
+            patch("viewpoint.service.capture.open_realsense", return_value=nullcontext(stream)) as open_camera,
+            patch("viewpoint.service.capture.execute_connected") as execute,
         ):
             output = Path(temp) / "capture"
             with self.assertRaisesRegex(ValueError, "RGB resolution"):

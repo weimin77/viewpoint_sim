@@ -1,0 +1,164 @@
+{
+  "schema_version": "1.1",
+  "project": "template",
+  "spec": "agentskills.io",
+  "canonical_root": ".github/skills",
+  "routing_table": ".github/skills/_shared/routing.md",
+  "generated_views": {
+    ".agents/skills": ["dsh", "cursor", "gemini", "copilot-vs"],
+    ".claude/skills": ["claude-code"],
+    ".codex/skills": ["codex"]
+  },
+  "default_view": ".agents/skills",
+  "family": {
+    "iac_usage": "Usage and delivery family / 使用与交付族",
+    "dev_automation": "Development automation family / 开发自动化族",
+    "agent": "Single router entry / 唯一路由入口"
+  },
+  "skills": [
+    {
+      "id": "A1",
+      "name": "het-agent",
+      "family": "agent",
+      "path": ".github/skills/het-agent/SKILL.md",
+      "intents": ["route", "unclear task", "multi-step", "路由", "不知道用哪个技能"],
+      "read_only": true,
+      "dependencies": []
+    },
+    {
+      "id": "S0",
+      "name": "het-guide",
+      "family": "iac_usage",
+      "path": ".github/skills/het-guide/SKILL.md",
+      "intents": ["start", "overview", "workflow", "入门", "技能总览", "从哪开始"],
+      "read_only": true,
+      "dependencies": ["het-agent"]
+    },
+    {
+      "id": "S1",
+      "name": "het-build",
+      "family": "iac_usage",
+      "path": ".github/skills/het-build/SKILL.md",
+      "intents": ["build", "wheel", "cython", "foreign extension", "构建", "轮子", "编译"],
+      "read_only": false,
+      "dependencies": ["het-guide"]
+    },
+    {
+      "id": "S2",
+      "name": "het-test",
+      "family": "iac_usage",
+      "path": ".github/skills/het-test/SKILL.md",
+      "intents": ["test", "pytest", "coverage", "stubtest", "测试", "覆盖率"],
+      "read_only": false,
+      "dependencies": ["het-guide"]
+    },
+    {
+      "id": "S3",
+      "name": "het-docs",
+      "family": "iac_usage",
+      "path": ".github/skills/het-docs/SKILL.md",
+      "intents": ["docs", "sphinx", "gallery", "文档", "文档构建"],
+      "read_only": false,
+      "dependencies": ["het-guide"]
+    },
+    {
+      "id": "S4",
+      "name": "het-quality",
+      "family": "iac_usage",
+      "path": ".github/skills/het-quality/SKILL.md",
+      "intents": ["quality", "security", "lint", "ruff", "gates", "质量", "安全扫描"],
+      "read_only": false,
+      "dependencies": ["het-guide"]
+    },
+    {
+      "id": "S5",
+      "name": "het-release",
+      "family": "iac_usage",
+      "path": ".github/skills/het-release/SKILL.md",
+      "intents": ["release", "version", "changelog", "pypi", "发布", "发版", "版本号"],
+      "read_only": false,
+      "dependencies": ["het-guide"]
+    },
+    {
+      "id": "S6",
+      "name": "het-fix-ci",
+      "family": "iac_usage",
+      "path": ".github/skills/het-fix-ci/SKILL.md",
+      "intents": ["ci red", "workflow failure", "orchestrator", "CI 红了", "流水线报错"],
+      "read_only": false,
+      "dependencies": ["het-guide"]
+    },
+    {
+      "id": "N1",
+      "name": "het-deps",
+      "family": "dev_automation",
+      "path": ".github/skills/het-deps/SKILL.md",
+      "intents": ["dependencies", "extras", "environment", "依赖", "可选依赖"],
+      "read_only": false,
+      "dependencies": ["het-guide"]
+    },
+    {
+      "id": "N2",
+      "name": "het-module",
+      "family": "dev_automation",
+      "path": ".github/skills/het-module/SKILL.md",
+      "intents": ["module", "api", "public surface", "private", "模块", "公开 API"],
+      "read_only": false,
+      "dependencies": ["het-guide"]
+    },
+    {
+      "id": "N3",
+      "name": "het-package",
+      "family": "dev_automation",
+      "path": ".github/skills/het-package/SKILL.md",
+      "intents": ["package", "desktop", "web container", "docker", "podman", "打包", "容器"],
+      "read_only": false,
+      "dependencies": ["het-guide"]
+    },
+    {
+      "id": "N4",
+      "name": "het-interop",
+      "family": "dev_automation",
+      "path": ".github/skills/het-interop/SKILL.md",
+      "intents": ["swig", "interop", "csharp", "foreign", "互操作", "外部语言"],
+      "read_only": false,
+      "dependencies": ["het-guide"]
+    },
+    {
+      "id": "N5",
+      "name": "het-commit",
+      "family": "dev_automation",
+      "path": ".github/skills/het-commit/SKILL.md",
+      "intents": ["commit", "gitmoji", "commitlint", "提交规范", "提交信息"],
+      "read_only": false,
+      "dependencies": ["het-guide"]
+    },
+    {
+      "id": "N6",
+      "name": "het-init",
+      "family": "dev_automation",
+      "path": ".github/skills/het-init/SKILL.md",
+      "intents": ["template", "init", "rename", "bootstrap", "模板", "初始化改名"],
+      "read_only": false,
+      "dependencies": ["het-guide"]
+    },
+    {
+      "id": "N7",
+      "name": "het-audit",
+      "family": "dev_automation",
+      "path": ".github/skills/het-audit/SKILL.md",
+      "intents": ["audit", "scaffold", "fork", "patch", "审计", "分叉台账"],
+      "read_only": false,
+      "dependencies": ["het-guide"]
+    },
+    {
+      "id": "N8",
+      "name": "het-preflight",
+      "family": "dev_automation",
+      "path": ".github/skills/het-preflight/SKILL.md",
+      "intents": ["preflight", "checklist", "release readiness", "发版前检查", "预检"],
+      "read_only": true,
+      "dependencies": ["het-quality", "het-release", "het-test"]
+    }
+  ]
+}

@@ -10,19 +10,19 @@ reported one. Optionally captures a real frame at the target.
 
 import argparse
 import json
-import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic, sleep
 
 import numpy as np
 
-ROOT = Path.cwd()
-
+from viewpoint.acquisition.real_capture import RemoteCapture
 from viewpoint.robot.robot_link import Link
 from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import apply_joint_mapping, load_config, mount_transform
 from viewpoint.simulation.kinematics import Kinematics
+
+ROOT = Path.cwd()
 
 DELTA_SIM_DEG = np.array([3.0, 2.0, 0.0, 0.0, 2.0, 0.0])
 REMOTE_SCRIPT = "/home/pi/realsense_ws/src/pi_grab_color.py"
@@ -128,7 +128,7 @@ def main(argv=None):
         print(f"camera optical centre (base, mm) {np.round(camera, 2).tolist()}")
 
         record = {
-            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            "timestamp_utc": datetime.now(UTC).isoformat(),
             "sim_target_deg": q_sim_target.tolist(),
             "controller_target_deg": q_ctrl_target.tolist(),
             "achieved_deg": achieved.tolist(),
@@ -140,27 +140,19 @@ def main(argv=None):
         }
         if args.capture:
             tag = "closed_loop"
-            subprocess.run(
-                ["ssh", args.ssh, f"python3 {REMOTE_SCRIPT} --tag {tag} --out {REMOTE_DIR}"],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
-            local = out / f"{tag}.png"
-            subprocess.run(["scp", "-q", f"{args.ssh}:{REMOTE_DIR}/{tag}.png", str(local)], check=True, timeout=60)
+            local = RemoteCapture(args.ssh, REMOTE_SCRIPT, REMOTE_DIR, out).grab(tag)
             record["image"] = str(local.relative_to(ROOT)).replace("\\", "/")
             print(f"captured {record['image']}")
         (out / "closed_loop.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         print(f"wrote {out / 'closed_loop.json'}")
         return 0
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:
         print(f"ERROR: {error}")
         try:
             reply = link.send("task_stop()\n")
             print(f"task_stop reply: {reply!r}")
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as stop_error:
+            print(f"Unable to confirm task_stop: {stop_error}")
         return 1
     finally:
         link.close()

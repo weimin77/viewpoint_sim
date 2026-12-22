@@ -3,6 +3,7 @@
 [build-system]
 requires = [
   "setuptools>=68",
+  "wheel",
   "tomli>=2.0; python_version < '3.11'",
 ]
 build-backend = "build_backend"
@@ -15,33 +16,84 @@ description = "Viewpoint planning, MuJoCo simulation and Pro 630 RGB-D acquisiti
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 license = "MIT AND Apache-2.0"
-license-files = ["LICENSE", "LICENSE-MIT", "NOTICE"]
-dependencies = ["numpy>=1.26,<3", "scipy>=1.12,<2"]
+license-files = ["LICENSE", "docs/licenses/LICENSE-MIT", "NOTICE"]
+dependencies = ["defusedxml>=0.7.1", "numpy>=1.26,<3", "scipy>=1.12,<2"]
+
+authors = [{ name = "Viewpoint contributors" }]
+keywords = ["mujoco", "robotics", "rgbd", "viewpoint-planning"]
+classifiers = [
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Repository = "https://github.com/weimin77/viewpoint_sim"
+Issues = "https://github.com/weimin77/viewpoint_sim/issues"
+
+[project.entry-points."viewpoint.services"]
+simulation = "viewpoint.service.simulation"
+workstation = "viewpoint.service.workstation"
 
 [project.scripts]
+viewpoint-desktop = "viewpoint.gui.desktop.app:launch"
+viewpoint-web = "viewpoint.gui.web.app:serve"
 viewpoint = "viewpoint.cli:main"
 viewpoint-sim = "viewpoint.simulation.cli:main"
 pro630-control = "viewpoint.robot.__main__:main"
-pro630-workstation = "viewpoint.robot.desktop:main"
+pro630-workstation = "viewpoint.gui.desktop.workstation.app:main"
 
 [project.optional-dependencies]
+desktop = ["mujoco==3.3.7", "Pillow>=10,<14"]
+web = ["mujoco==3.3.7", "Pillow>=10,<14"]
 sim = ["mujoco==3.3.7", "Pillow>=10,<14"]
 robot = ["pymycobot"]
 camera = ["pyrealsense2", "Pillow>=10,<14"]
 vision = ["opencv-python-headless>=4.8,<6", "Pillow>=10,<14"]
 workstation = ["pymycobot", "pyrealsense2", "Pillow>=10,<14", "opencv-python-headless>=4.8,<6", "mujoco==3.3.7"]
 meshes = ["trimesh", "pycollada"]
-dev = ["build>=1.2", "mypy>=1.14", "pytest>=8.3", "pytest-cov>=6.0", "ruff>=0.9", "twine>=6.0"]
-test = ["pytest>=8.3", "pytest-cov>=6.0", "mujoco==3.3.7", "Pillow>=10,<14", "opencv-python-headless>=4.8,<6"]
+docs = [
+  "sphinx>=7,<10",
+  "sphinx-rtd-theme>=3,<4",
+  "sphinx-intl>=2.0",
+]
+dev = [
+  "build>=1.2",
+  "mypy>=1.14",
+  "types-defusedxml",
+  "pytest>=8.3",
+  "pytest-cov>=6.0",
+  "ruff>=0.9",
+  "twine>=6.0",
+  "actionlint-py==1.7.12.25",
+  "pip-audit==2.10.1",
+  "pre-commit>=4.0",
+  "pyyaml>=6.0",
+  "zizmor==1.33.1",
+  "mujoco==3.3.7",
+  "Pillow>=10,<14",
+  "opencv-python-headless>=4.8,<6",
+]
+test = [
+  "pytest>=8.3",
+  "pytest-cov>=6.0",
+  "mujoco==3.3.7",
+  "Pillow>=10,<14",
+  "opencv-python-headless>=4.8,<6",
+  "build>=1.2",
+  "twine>=6.0",
+]
 
 [tool.pytest.ini_options]
 addopts = ["-ra", "--strict-config", "--strict-markers"]
-testpaths = ["tests"]
+testpaths = ["tests", ".github/misc/tests"]
 
 [tool.coverage.run]
 source = ["viewpoint"]
 branch = true
-omit = ["*/_native/*"]
+omit = ["*/gui/*", "*/_native/*"]
 
 [tool.coverage.report]
 show_missing = true
@@ -53,6 +105,8 @@ target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
+# Chinese UI punctuation and the multiplication sign used for dimensions.
+allowed-confusables = ["，", "（", "）", "：", "×"]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "S"]
 
 [tool.ruff.lint.per-file-ignores]
@@ -107,8 +161,8 @@ extensions = []
 targets = []
 
 [tool.pyseed.gui]
-desktop = false
-web = false
+desktop = true
+web = true
 
 [tool.pyseed.release]
 platforms = ["linux", "windows", "macos"]
@@ -116,7 +170,7 @@ platforms = ["linux", "windows", "macos"]
 [tool.pyseed.workflow_triggers]
 build = true
 tests = true
-docs = false
-security_scan = false
+docs = true
+security_scan = true
 release = false
 gui_package = false

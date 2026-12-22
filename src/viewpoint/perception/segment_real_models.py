@@ -15,12 +15,12 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
-ROOT = Path.cwd()
-
 from viewpoint.robot.robot_link import Link, read_state
 from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import apply_joint_mapping, load_config, mount_transform
 from viewpoint.simulation.kinematics import Kinematics
+
+ROOT = Path.cwd()
 
 SCENE = ROOT / "outputs" / "real_scene_models"
 BOARD = ROOT / "outputs" / "real_scene_clean" / "board_measure.json"

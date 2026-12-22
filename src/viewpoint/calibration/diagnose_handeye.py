@@ -65,7 +65,8 @@ def main():
             print(f"pair {i + 1}-{j + 1}: flange {a:7.2f}  board {b:7.2f}  diff {a - b:7.2f}")
     diffs = np.array(diffs)
     print(
-        f"\nrelative-angle diff: mean {diffs.mean():.3f} deg, rms {np.sqrt(np.mean(diffs**2)):.3f} deg, max {np.abs(diffs).max():.3f}"
+        f"\nrelative-angle diff: mean {diffs.mean():.3f} deg, rms {np.sqrt(np.mean(diffs**2)):.3f} deg, "
+        f"max {np.abs(diffs).max():.3f}"
     )
     print("flange z axes (base frame):")
     for index, flange in enumerate(flanges):

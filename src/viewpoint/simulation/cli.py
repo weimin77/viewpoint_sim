@@ -93,13 +93,13 @@ def main(argv=None):
     a = p.parse_args(argv)
     try:
         if a.command == "gui":
-            from viewpoint.gui.desktop.app import launch
+            from viewpoint.interfaces import interface
 
-            return launch(config=a.config, result=a.result, speed=a.speed)
+            return interface("viewpoint-desktop")(config=a.config, result=a.result, speed=a.speed)
         if a.command == "web":
-            from viewpoint.gui.web.app import serve
+            from viewpoint.interfaces import interface
 
-            return serve(
+            return interface("viewpoint-web")(
                 config=a.config,
                 host=a.host,
                 port=a.port,

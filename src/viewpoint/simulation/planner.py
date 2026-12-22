@@ -2,7 +2,7 @@ import json
 import time
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -269,7 +269,7 @@ def run(world, output, *, poll=None, on_capture=None, after_view=None):
             heights.append(height_row(h, count, s["target_per_height"], attempts, failures))
             print(f"Height {h:.3f} m finished: {count}/{s['target_per_height']}; rejected {dict(failures)}", flush=True)
     summary = build_summary(
-        cfg, heights, accepted, all_axes, time.monotonic() - start_time, datetime.now(timezone.utc).isoformat()
+        cfg, heights, accepted, all_axes, time.monotonic() - start_time, datetime.now(UTC).isoformat()
     )
     summary["view_ids_ranked_by_tray_ratio"] = view_ids_ranked_by_ratio(cfg, accepted)
     compare_heights(cfg, accepted, output)

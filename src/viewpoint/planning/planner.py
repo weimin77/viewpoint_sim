@@ -4,16 +4,6 @@ from dataclasses import dataclass
 from math import isfinite
 from operator import index
 
-import numpy as np
-
-from viewpoint.core.geometry import inv, pose_error_between
-
-from .config import load_config, mount_transform, rigid_transform, validate_config
-from .diversity import duplicate_reason
-from .feasibility import check_detailed
-from .motion_interface import matrix_to_euler_pose
-from .pose_generation import candidate_pose
-
 
 @dataclass(frozen=True)
 class PoseCheck:
@@ -71,6 +61,10 @@ def _json_metrics(value):
 
 class ViewpointPlanner:
     def __init__(self, config):
+        from viewpoint.core.geometry import inv
+
+        from .config import mount_transform, validate_config
+
         self._cfg = validate_config(config)
         self._mount = mount_transform(self._cfg)
         self._inverse_mount = inv(self._mount)
@@ -89,16 +83,24 @@ class ViewpointPlanner:
         return layer
 
     def _check_geometry(self, pose, height_index):
+        from .feasibility import check_detailed
+
         metrics, reason = check_detailed(self._cfg, pose, height_index)
         return PoseCheck(reason is None, reason, _json_metrics(metrics))
 
     def evaluate_pose(self, T_BC, height_index):
         """Check geometry of an arbitrary camera pose (including saved records)."""
+        from .config import rigid_transform
+
         pose = rigid_transform(T_BC, "T_BC")
         return self._check_geometry(pose, self._height_index(height_index))
 
     def iter_candidates(self, height_index):
         """Yield every sampled candidate, including geometry rejections, in order."""
+        import numpy as np
+
+        from .pose_generation import candidate_pose
+
         layer = self._height_index(height_index)
         # Independent sequences let the caller run or resume layers in any order.
         seed = np.random.SeedSequence([self._seed, layer])
@@ -124,6 +126,10 @@ class ViewpointPlanner:
         Pass exactly one measured transform. Keep an arrival in accepted_views
         only once the associated capture has been accepted by the caller.
         """
+        from viewpoint.core.geometry import pose_error_between
+
+        from .config import rigid_transform
+
         if (T_BC_actual is None) == (T_BF_actual is None):
             raise ValueError("Provide exactly one of T_BC_actual or T_BF_actual")
         if T_BC_actual is None:
@@ -150,6 +156,10 @@ class ViewpointPlanner:
         )
 
     def _arrival_reason(self, candidate, actual, position_error, rotation_error, views):
+        import numpy as np
+
+        from .diversity import duplicate_reason
+
         limits = self._cfg["arrival"]
         position_limit = limits["max_position_error_m"]
         rotation_limit = limits["max_rotation_error_deg"]
@@ -176,11 +186,18 @@ def get_motion_points() -> list[MotionPoint]:
     Each layer contributes at most target_per_height points. Candidates pass
     optical-axis separation before conversion using motion_output settings.
     """
+    from .config import load_config
+
     return motion_points_from_config(load_config())
 
 
 def motion_points_from_config(cfg, *, counts=None) -> list[MotionPoint]:
     """Plan with in-memory workcell settings and optional per-layer counts."""
+    import numpy as np
+
+    from .diversity import duplicate_reason
+    from .motion_interface import matrix_to_euler_pose
+
     planner = ViewpointPlanner(cfg)
     cfg = planner._cfg
     output = cfg["motion_output"]

@@ -37,7 +37,7 @@ def main():
     colours = ([0.72, 0.76, 0.70, 1], [0.9, 0.75, 0.25, 1], [0.45, 0.28, 0.18, 1])
     heights = (0.050, 0.045, 0.035)
     foods = []
-    for name, colour, height, item in zip(names, colours, heights, objects):
+    for name, colour, height, item in zip(names, colours, heights, objects, strict=False):
         centre = item["centre_B_mm"]
         footprint = item["footprint_mm"]
         # the footprint is expressed on the board axes, about 88 deg from B; cap the

@@ -7,10 +7,11 @@ from tkinter import filedialog, messagebox, ttk
 
 import numpy as np
 
-from viewpoint.robot.workcell import open_cloud_preview, save_cloud_file
-
+from ...providers import service
 from .cloud_view import CloudView
 from .layout import button
+
+workstation = service("workstation")
 
 
 class CloudPreview:
@@ -48,7 +49,7 @@ class CloudPreview:
         try:
             if self.stop.is_set():
                 return None
-            with open_cloud_preview(driver, serial) as capture:
+            with workstation.open_cloud_preview(driver, serial) as capture:
                 while not self.stop.is_set():
                     scene = capture()
                     if scene is not None:
@@ -86,7 +87,7 @@ class CloudPreview:
                 filetypes=[("PLY point cloud", "*.ply")],
             )
             if path and self.window.winfo_exists():
-                save_cloud_file(path, scene, camera_frame=self.camera_frame)
+                workstation.save_cloud_file(path, scene, camera_frame=self.camera_frame)
                 self.status.set(f"Saved {Path(path).name}  /  {len(scene.xyz_mm):,} points")
         except (OSError, ValueError) as error:
             self.show_error(error)

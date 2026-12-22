@@ -91,7 +91,7 @@ def _orientation_initial(model_rotations, ctrl_rotations, seed=0):
     def residual(vector):
         tool = Rotation.from_rotvec(vector).as_matrix()
         values = []
-        for model, ctrl in zip(relative_model, relative_ctrl):
+        for model, ctrl in zip(relative_model, relative_ctrl, strict=False):
             error = ctrl.T @ (tool.T @ model @ tool) - np.eye(3)
             values.extend(error.ravel())
         return np.asarray(values)
@@ -116,7 +116,7 @@ def _translation_initial(base, model_poses, ctrl_poses, tool):
     are known, so no optimiser is needed for this step.
     """
     blocks, targets = [], []
-    for model, ctrl in zip(model_poses, ctrl_poses):
+    for model, ctrl in zip(model_poses, ctrl_poses, strict=False):
         blocks.append(np.hstack([base @ model[:3, :3], np.eye(3)]))
         targets.append(ctrl[:3, 3] - base @ model[:3, 3])
     solution, *_ = np.linalg.lstsq(np.vstack(blocks), np.hstack(targets), rcond=None)
@@ -153,7 +153,7 @@ def fit_robot_frame(kinematics, joints_deg, tcp_poses, signs, offsets_deg=None, 
 
     def residual(params):
         values = []
-        for predicted, actual in zip(predicted_poses(params), poses):
+        for predicted, actual in zip(predicted_poses(params), poses, strict=False):
             position, rotation = pose_errors(predicted, actual)
             values.extend([position, position, position])
             values.extend([rotation * ROTATION_WEIGHT_MM_PER_DEG] * 3)
@@ -164,7 +164,7 @@ def fit_robot_frame(kinematics, joints_deg, tcp_poses, signs, offsets_deg=None, 
     )
     base, tool = _matrix_from_params(result.x[:3], result.x[3:6], result.x[6:9], result.x[9:12])
     per_pose = []
-    for predicted, actual in zip(predicted_poses(result.x), poses):
+    for predicted, actual in zip(predicted_poses(result.x), poses, strict=False):
         position, rotation = pose_errors(predicted, actual)
         per_pose.append({"position_mm": position, "rotation_deg": rotation})
     position_rms = float(np.sqrt(np.mean([item["position_mm"] ** 2 for item in per_pose])))
@@ -235,7 +235,7 @@ def refine_joint_offsets(kinematics, joints_deg, tcp_poses, signs, offsets_deg=N
         base, tool = _matrix_from_params(params[:3], params[3:6], params[6:9], params[9:12])
         offsets = params[12:18]
         values = []
-        for row, actual in zip(joints, poses):
+        for row, actual in zip(joints, poses, strict=False):
             model = kinematics.fk(np.radians(signs * row + offsets))
             position, rotation = pose_errors(base @ model @ tool, actual)
             values.extend([position, position, position])
@@ -246,7 +246,7 @@ def refine_joint_offsets(kinematics, joints_deg, tcp_poses, signs, offsets_deg=N
     base, tool = _matrix_from_params(result.x[:3], result.x[3:6], result.x[6:9], result.x[9:12])
     offsets = result.x[12:18]
     per_pose, predicted_all = [], []
-    for row, actual in zip(joints, poses):
+    for row, actual in zip(joints, poses, strict=False):
         predicted = base @ kinematics.fk(np.radians(signs * row + offsets)) @ tool
         predicted_all.append(predicted)
         position, rotation = pose_errors(predicted, actual)

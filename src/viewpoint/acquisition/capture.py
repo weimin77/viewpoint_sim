@@ -38,7 +38,7 @@ def inspect_capture(world, T_BC):
 
 
 def _save_images(folder, rgb, depth, labels, prefix=""):
-    for name, array in zip(("rgb", "depth_mm", "instance"), (rgb, depth, labels)):
+    for name, array in zip(("rgb", "depth_mm", "instance"), (rgb, depth, labels), strict=False):
         Image.fromarray(array).save(folder / f"{prefix}{name}.png")
     Image.fromarray((labels > 0).astype(np.uint8) * 255).save(folder / f"{prefix}food_mask.png")
 
@@ -87,7 +87,8 @@ def save_capture(folder, capture, record, geometry, cfg):
         K_crop=cropped_intrinsics(camera, rect) if rect is not None else None,
         tray_ratio_cropped=tray_ratio(tray_uv, camera, rect) if rect is not None else None,
         label_definition="Visible surfaces; 0=background, IDs 1..N in config scene.foods order",
-        depth_definition="Optical Z; PNG uint16 millimeters, 0 invalid; NPY geometric float32 meters before range masking",
+        depth_definition="Optical Z; PNG uint16 millimeters, 0 invalid; "
+        "NPY geometric float32 meters before range masking",
     )
     (folder / "metadata.json").write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
     return record

@@ -1,0 +1,45 @@
+# First-line local gate. CI runs the same .github/misc/gates.py entry points read-only.
+repos:
+  - repo: local
+    hooks:
+      - id: trailing-whitespace
+        name: trailing whitespace
+        entry: python -c "import sys,pathlib; bad=[p for p in sys.argv[1:] if any(line.rstrip('\n\r').endswith((' ','\t')) for line in pathlib.Path(p).read_text(encoding='utf-8',errors='ignore').splitlines(keepends=True))]; print('\n'.join(bad)); sys.exit(1 if bad else 0)"
+        language: system
+        types: [text]
+      - id: end-of-file-fixer
+        name: end of file newline
+        entry: python -c "import sys,pathlib; bad=[p for p in sys.argv[1:] if not pathlib.Path(p).read_bytes().endswith(b'\n')]; print('\n'.join(bad)); sys.exit(1 if bad else 0)"
+        language: system
+        types: [text]
+      - id: check-yaml
+        name: check yaml
+        entry: python -c "import sys; import yaml; [yaml.safe_load(open(p,encoding='utf-8')) for p in sys.argv[1:]]"
+        language: system
+        types: [yaml]
+      - id: check-json
+        name: check json
+        entry: python -c "import sys,json; [json.load(open(p,encoding='utf-8')) for p in sys.argv[1:]]"
+        language: system
+        types: [json]
+      - id: check-added-large-files
+        name: check added large files
+        entry: python -c "import sys,pathlib; bad=[p for p in sys.argv[1:] if pathlib.Path(p).stat().st_size > 2_000_000]; print('\n'.join(bad)); sys.exit(1 if bad else 0)"
+        language: system
+      - id: gates-format
+        name: gates format
+        entry: python .github/misc/gates.py format --fix
+        language: system
+        pass_filenames: false
+        types: [python]
+      - id: gates-lint
+        name: gates lint
+        entry: python .github/misc/gates.py lint
+        language: system
+        pass_filenames: false
+        types: [python]
+      - id: gitleaks
+        name: gitleaks
+        entry: gitleaks git --staged --no-banner --redact --config .github/misc/.gitleaks.toml
+        language: system
+        pass_filenames: false

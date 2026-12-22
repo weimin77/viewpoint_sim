@@ -9,15 +9,15 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 import viewpoint
-from viewpoint.gui.desktop.workstation.settings import (
+from viewpoint.gui.desktop.workstation.app import Workstation
+from viewpoint.robot.controller import Settings
+from viewpoint.robot.workcell import read_planning_config, set_camera_config
+from viewpoint.service.settings import (
     ROBOT_ADVANCED_FIELDS,
     read_camera_setup,
     read_preferences,
     read_robot_config,
 )
-from viewpoint.robot.controller import Settings
-from viewpoint.robot.desktop import Workstation
-from viewpoint.robot.workcell import read_planning_config, set_camera_config
 
 
 def field(value):
@@ -33,7 +33,7 @@ class DesktopSettingsTests(TestCase):
         window.steps, window.root, window.pick_tray_button, window.plan_status = Mock(), Mock(), Mock(), Mock()
         window.scene_step = "scene"
         window.show_cloud_axis, window.select_tool, window.error, window._invalidate = Mock(), Mock(), Mock(), Mock()
-        with patch("viewpoint.gui.desktop.workstation.app.make_plan") as make_plan:
+        with patch("viewpoint.service.workstation.make_plan") as make_plan:
             window.plan_views()
         make_plan.assert_not_called()
         window.steps.select.assert_called_once_with("scene")
@@ -106,7 +106,7 @@ class DesktopSettingsTests(TestCase):
             planning.write_text(json.dumps(raw), encoding="utf-8")
             window.config = str(robot)
             with patch.multiple(
-                "viewpoint.gui.desktop.workstation.settings",
+                "viewpoint.service.settings",
                 PREFERENCES_PATH=preferences,
                 read_planning_config=partial(read_planning_config, planning),
                 set_camera_config=partial(set_camera_config, planning),
@@ -142,7 +142,7 @@ class DesktopSettingsTests(TestCase):
         with (
             patch.dict(sys.modules, {"pyrealsense2": sdk}),
             patch(
-                "viewpoint.gui.desktop.workstation.settings.open_realsense",
+                "viewpoint.service.settings.open_realsense",
                 return_value=nullcontext(stream),
             ) as camera,
         ):

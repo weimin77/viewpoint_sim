@@ -7,15 +7,10 @@ from tkinter import simpledialog
 import numpy as np
 from PIL import Image, ImageTk
 
-from viewpoint.perception.cloud_geometry import (
-    MIN_Z_SPAN_MM,
-    OrbitView,
-    OrthographicView,
-    box_handles,
-    estimate_food_height,
-    rectangle_corners,
-    resize_bounds,
-)
+from ...providers import service
+
+workstation = service("workstation")
+
 
 FOOD_COLOR = "#F7BE77"
 TRAY_COLOR = "#63DEB4"
@@ -163,9 +158,9 @@ class CloudView(tk.Canvas):
                 high = np.maximum(high, all_poses.max(axis=0))
             previous = self.projection
             orientation = None if previous is None else previous.orientation
-            self.views[None] = OrbitView.fit(low, high, size, orientation=orientation)
+            self.views[None] = workstation.OrbitView.fit(low, high, size, orientation=orientation)
         else:
-            self.views[self.axis] = OrthographicView.fit(self.axis, low, high, size)
+            self.views[self.axis] = workstation.OrthographicView.fit(self.axis, low, high, size)
         self.cloud_dirty = True
         self.schedule_draw()
 
@@ -275,7 +270,7 @@ class CloudView(tk.Canvas):
             self.draw_regions_3d()
             return
         if self.food is not None:
-            corners = rectangle_corners(self.food[:, [0, self.axis]])
+            corners = workstation.rectangle_corners(self.food[:, [0, self.axis]])
             width = 3 if self.mode == "food" and not self.drawing_box else 2
             self.draw_polyline(self.pixels(self.plane_xyz(corners)), FOOD_COLOR, close=True, width=width)
         if self.axis == 1:
@@ -288,11 +283,11 @@ class CloudView(tk.Canvas):
 
     def draw_regions_3d(self):
         if self.food is not None:
-            xy = rectangle_corners(self.food[:, :2])
+            xy = workstation.rectangle_corners(self.food[:, :2])
             rings = [self.pixels(np.column_stack((xy, [z] * 4))) for z in self.food[:, 2]]
             for ring in rings:
                 self.draw_polyline(ring, FOOD_COLOR, close=True)
-            for lower, upper in zip(*rings):
+            for lower, upper in zip(*rings, strict=False):
                 self.draw_polyline(np.stack([lower, upper]), FOOD_COLOR)
         if self.tray is not None and self.tray_z is not None:
             corners = np.column_stack((self.tray, [self.tray_z] * 4))
@@ -326,11 +321,11 @@ class CloudView(tk.Canvas):
                     yield Handle("food_z", index, np.array([x, y, z]))
             return
         if self.mode == "food" and self.food is not None:
-            for index, xy in box_handles(self.food[:, [0, self.axis]]):
+            for index, xy in workstation.box_handles(self.food[:, [0, self.axis]]):
                 yield Handle("food", index, self.plane_xyz([xy])[0])
         if self.mode == "tray" and self.axis == 1 and self.tray is not None:
             bounds = np.stack([self.tray.min(axis=0), self.tray.max(axis=0)])
-            for index, xy in box_handles(bounds):
+            for index, xy in workstation.box_handles(bounds):
                 yield Handle("tray", index, self.plane_xyz([xy])[0])
         if self.mode == "height" and self.axis == 2 and self.tray_z is not None:
             x = self.tray[:, 0].mean() if self.tray is not None else self.projection.center[0]
@@ -349,7 +344,7 @@ class CloudView(tk.Canvas):
             if offset[0] < 0:
                 offset *= -1
             pixels += np.stack([-offset, offset])
-        for handle, pixel in zip(handles, pixels):
+        for handle, pixel in zip(handles, pixels, strict=False):
             if np.isfinite(pixel).all():
                 yield handle, pixel
 
@@ -438,19 +433,19 @@ class CloudView(tk.Canvas):
             delta = np.asarray(pixel) - self.start
             z = handle.xyz[2] + self.projection.vertical_drag(handle.xyz, delta, self.size())
             low, high = initial[:, 2]
-            span = min(MIN_Z_SPAN_MM, high - low)
+            span = min(workstation.MIN_Z_SPAN_MM, high - low)
             self.food[handle.index, 2] = min(z, high - span) if handle.index == 0 else max(z, low + span)
             return
         start = self.projection.plane_at(self.start, self.size())
         delta = self.projection.plane_at(pixel, self.size()) - start
         if handle.region == "food":
             axes = [0, self.axis]
-            self.food[:, axes] = resize_bounds(initial[:, axes], handle.index, delta)
+            self.food[:, axes] = workstation.resize_bounds(initial[:, axes], handle.index, delta)
         elif handle.region == "tray_z":
             self.tray_z = initial + delta[1]
         elif handle.region == "tray":
             bounds = np.stack([initial.min(axis=0), initial.max(axis=0)])
-            self.tray = rectangle_corners(resize_bounds(bounds, handle.index, delta))
+            self.tray = workstation.rectangle_corners(workstation.resize_bounds(bounds, handle.index, delta))
 
     def drag(self, event):
         if self.start is None:
@@ -515,7 +510,7 @@ class CloudView(tk.Canvas):
                 self.notice = "Drag a box at least 3 pixels wide and tall."
             return None
         if self.mode == "tray":
-            self.tray = rectangle_corners(np.array([low, high]))
+            self.tray = workstation.rectangle_corners(np.array([low, high]))
             return "tray"
         self.food_z_manual = False
         self.food = np.column_stack(([low, high], self.bounds[:, 2]))
@@ -533,13 +528,13 @@ class CloudView(tk.Canvas):
         pixel_margin = 0.0 if top is None else 0.5 / top.scale
         low, high = self.food[:, :2]
         inside = ((xyz[:, :2] >= low - pixel_margin) & (xyz[:, :2] <= high + pixel_margin)).all(axis=1)
-        estimate = estimate_food_height(xyz[inside, 2], self.tray_z)
+        estimate = workstation.estimate_food_height(xyz[inside, 2], self.tray_z)
         self.food_z_confirmed = estimate is not None
         if estimate is None:
             low, high = self.bounds[:, 2]
-            span = max(MIN_Z_SPAN_MM, min(1.0, 0.1 * (high - low)))
+            span = max(workstation.MIN_Z_SPAN_MM, min(1.0, 0.1 * (high - low)))
             estimate = (low, high) if self.tray_z is None else (self.tray_z, self.tray_z + span)
-        self.food[:, 2] = estimate[0], max(estimate[1], estimate[0] + MIN_Z_SPAN_MM)
+        self.food[:, 2] = estimate[0], max(estimate[1], estimate[0] + workstation.MIN_Z_SPAN_MM)
 
     def start_pan(self, event):
         if self.scene is not None and self.projection is not None:

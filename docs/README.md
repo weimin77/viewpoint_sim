@@ -1,6 +1,40 @@
-# 模块与迁移说明
+# Viewpoint 中文手册
 
-项目使用 Pyseed 的 src 目录、延迟导入、配置校验和构建后端。一个 wheel 提供以下模块，使用方可以按需选择依赖。
+从 [Web GUI 操作指南](sphinx/source/components/web.rst) 开始，或直接查看 [六视点实验](sphinx/source/export.rst) 中的仿真画面、通过率和位置误差。完整的带编号图注、导航与搜索的版本请在本地构建。
+
+![切换六个视点时的机械臂姿态、投影与指标](sphinx/source/media/views.gif)
+
+## 构建 Sphinx 文档
+
+在仓库根目录执行以下命令，使用 Python 3.11 至 3.13。
+
+```bash
+python -m pip install -e '.[docs]'
+python docs/build.py
+```
+
+构建完成后，用浏览器打开 `docs/sphinx/build/html/index.html`。复制整个 `html/` 目录即可离线浏览。GitHub Actions 的 `docs` 任务也会生成名为 `docs-html` 的 HTML 制品。
+
+| 主题 | 文档 |
+|---|---|
+| 第一次运行 | [安装与采集](sphinx/source/components/start.rst) · [Web GUI](sphinx/source/components/web.rst) |
+| 原理和参数 | [坐标变换](sphinx/source/components/frames.rst) · [采样与关节路径](sphinx/source/components/planning.rst) |
+| 实验验收 | [六视点对比](sphinx/source/export.rst) · [图像格式与复核](sphinx/source/components/data.rst) |
+| 二次开发 | [Python 接口及 D405 分割](sphinx/source/components/api.rst) · [常见问题](sphinx/source/components/troubleshooting.rst) |
+| 维护与验证 | [公开接口](sphinx/source/reference/api.rst) · [开发检查](sphinx/source/reference/development.rst) |
+
+## 重新生成演示数据
+
+```bash
+python -m pip install -e '.[sim,vision]'
+viewpoint web --config docs/sphinx/source/demo.json --speed 5
+```
+
+打开 http://127.0.0.1:8765/ 并点击“运行仿真采集”。本次演示未连接实机。采集动图保留了浏览器左栏与中央面板，结果动图来自逐次点击 `report.html` 的下一张按钮。静态投影来自视点子目录的 `overlay.png`。更新截图时请同时核对 `views.json` 中的视点编号和表格数字。
+
+## 模块与迁移说明
+
+项目采用 src 目录、延迟导入、配置校验和构建后端。一个 wheel 提供以下模块，使用方可以按需选择依赖。
 
 | 旧代码 | 新模块 | 用途 |
 |---|---|---|
@@ -12,7 +46,8 @@
 | 相机、点云与 segment/food_mask.py | viewpoint.perception | RGB-D、点云读写与分割 |
 | 采集、统计、报告 | viewpoint.acquisition | 仿真和实机数据导出、结果复核 |
 | Tk 仿真界面与实机工作站 | viewpoint.gui.desktop | app 和 workstation |
-| 仿真 Web 页面 | viewpoint.gui.web | HTTP 服务、相机视角与图像 |
+| 仿真 Web 页面 | viewpoint.gui.web | HTTP 路由、页面与请求校验 |
+| 仿真与实机应用服务 | viewpoint.service | 渲染线程、回放状态、工作站配置与采集 |
 
 ## 离线调用
 

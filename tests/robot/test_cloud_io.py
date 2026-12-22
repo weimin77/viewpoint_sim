@@ -43,7 +43,7 @@ class CloudFileTests(TestCase):
         # LZF literal runs plus field-major PCD storage.
         compressed = b"".join(bytes([len(part) - 1]) + part for part in (field_data[:32], field_data[32:]))
         bodies = {
-            "ascii": "\n".join(" ".join(map(str, [*xyz, rgb])) for xyz, rgb in zip(XYZ, color)).encode(),
+            "ascii": "\n".join(" ".join(map(str, [*xyz, rgb])) for xyz, rgb in zip(XYZ, color, strict=False)).encode(),
             "binary": point.tobytes(),
             "binary_compressed": struct.pack("<II", len(compressed), len(field_data)) + compressed,
         }

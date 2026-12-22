@@ -1,0 +1,8 @@
+{
+  "_comment": [
+    "Optional heavy-check declaration. Checks listed here must not be invoked by ci.sh or",
+    "any workflow; ci-policy (Y5) rejects accidental wiring into CI. Keep empty until a",
+    "project needs a documented local/offline check."
+  ],
+  "heavy_checks": []
+}

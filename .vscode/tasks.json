@@ -1,8 +1,59 @@
 {
   "version": "2.0.0",
   "tasks": [
-    {"label": "Viewpoint tests", "type": "process", "command": "${command:python.interpreterPath}", "args": ["-m", "unittest", "discover", "-s", "tests"], "group": "test"},
-    {"label": "Check workcell", "type": "process", "command": "${command:python.interpreterPath}", "args": ["-m", "viewpoint", "check"]},
-    {"label": "Build wheel", "type": "process", "command": "${command:python.interpreterPath}", "args": ["-m", "build"], "group": "build"}
+    {
+      "label": "gates: all",
+      "type": "shell",
+      "command": "python .github/misc/gates.py all",
+      "problemMatcher": []
+    },
+    {
+      "label": "gates: selfcheck",
+      "type": "shell",
+      "command": "python .github/misc/gates.py selfcheck",
+      "problemMatcher": []
+    },
+    {
+      "label": "gates: lint",
+      "type": "shell",
+      "command": "python .github/misc/gates.py lint --fix",
+      "problemMatcher": []
+    },
+    {
+      "label": "gates: format",
+      "type": "shell",
+      "command": "python .github/misc/gates.py format --fix",
+      "problemMatcher": []
+    },
+    {
+      "label": "gates: types",
+      "type": "shell",
+      "command": "python .github/misc/gates.py types",
+      "problemMatcher": []
+    },
+    {
+      "label": "gates: test",
+      "type": "shell",
+      "command": "python .github/misc/gates.py test",
+      "problemMatcher": []
+    },
+    {
+      "label": "gates: build",
+      "type": "shell",
+      "command": "python .github/misc/gates.py build",
+      "problemMatcher": []
+    },
+    {
+      "label": "gates: docs",
+      "type": "shell",
+      "command": "python docs/build.py --clean",
+      "problemMatcher": []
+    },
+    {
+      "label": "skills: validate + check",
+      "type": "shell",
+      "command": "python .github/skills/_shared/skillkit/cli.py validate --strict && python .github/skills/_shared/skillkit/cli.py sync --check",
+      "problemMatcher": []
+    }
   ]
 }

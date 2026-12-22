@@ -29,7 +29,7 @@ def compare_heights(cfg, views, output):
             ("relook", look_at(translated[:3, 3], center, cfg["sampling"]["reference_up_B"])),
         ]:
             g, reason = feasibility_check(cfg, T, i)
-            uv, z = project(center[None, :], T, cfg["camera"]["rgb"])
+            uv, _z = project(center[None, :], T, cfg["camera"]["rgb"])
             displacement = uv[0] - [cfg["camera"]["rgb"]["cx"], cfg["camera"]["rgb"]["cy"]]
             flange = T @ inv(mount)
             rows.append(

@@ -7,6 +7,7 @@ Dynamics inertias and servo gains are explicitly example parameters.
 import xml.etree.ElementTree as E
 
 import numpy as np
+from defusedxml.ElementTree import parse
 from scipy.spatial.transform import Rotation
 
 from viewpoint.simulation.config import ROOT, mount_transform
@@ -32,7 +33,7 @@ def origin(element):
 
 def build_model_xml(cfg, meshdir=None):
     robot_dir = ROOT / "assets/mycobot_pro_630"
-    urdf = E.parse(ROOT / cfg["robot"]["urdf"]).getroot()
+    urdf = parse(ROOT / cfg["robot"]["urdf"]).getroot()
     root = E.Element("mujoco", model="myCobot_Pro_630_viewpoint_workcell")
     E.SubElement(root, "compiler", angle="radian", meshdir=str(meshdir or robot_dir), autolimits="true")
     option = E.SubElement(
@@ -383,7 +384,7 @@ def build_model_xml(cfg, meshdir=None):
     pose = E.SubElement(world, "body", name="render_pose", mocap="true", pos="0 0 1")
     E.SubElement(pose, "camera", name="render_camera", **camera_attrs)
     contact = E.SubElement(root, "contact")
-    srdf = E.parse(ROOT / cfg["robot"]["srdf"]).getroot()
+    srdf = parse(ROOT / cfg["robot"]["srdf"]).getroot()
     allowed = set()
     for e in srdf.findall("disable_collisions"):
         a, b = e.get("link1"), e.get("link2")

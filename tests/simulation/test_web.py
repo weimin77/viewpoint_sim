@@ -1,19 +1,22 @@
 import json
+import secrets
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
 from time import monotonic
 from unittest import mock
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import Request
+from urllib.request import urlopen as open_url
 
 import mujoco
 import numpy as np
 
-from viewpoint.gui.web.app import Handler, Simulation
-from viewpoint.gui.web.web_scene import set_camera_preset, update_scene
+from viewpoint.gui.web.app import Handler
 from viewpoint.robot.telemetry import LiveTwin, RoboFlowTelemetry, retry_delay
+from viewpoint.service.simulation import Simulation
 from viewpoint.simulation.config import load_config
+from viewpoint.simulation.web_scene import set_camera_preset, update_scene
 from viewpoint.simulation.world import World
 
 
@@ -34,11 +37,16 @@ class FakeSimulation:
 class WebHandlerTests(unittest.TestCase):
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.server.token = "test-token"
+        self.server.token = secrets.token_urlsafe()
         self.server.simulation = FakeSimulation()
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
         self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def open_local(self, request):
+        url = request.full_url if isinstance(request, Request) else request
+        self.assertTrue(url.startswith(self.url + "/"))
+        return open_url(request, timeout=5)  # noqa: S310 - restricted to the test loopback server
 
     def tearDown(self):
         self.server.shutdown()
@@ -46,32 +54,34 @@ class WebHandlerTests(unittest.TestCase):
         self.server.server_close()
 
     def test_state_image_and_missing_preview(self):
-        with urlopen(self.url + "/api/state") as response:
+        with self.open_local(self.url + "/api/state") as response:
             self.assertEqual(json.load(response)["status"], "Ready")
-        with urlopen(self.url + "/api/scene.jpg") as response:
+        with self.open_local(self.url + "/api/scene.jpg") as response:
             self.assertEqual(response.read(), b"jpeg")
             self.assertEqual(response.headers.get_content_type(), "image/jpeg")
         with self.assertRaises(HTTPError) as error:
-            urlopen(self.url + "/api/camera.jpg")
+            self.open_local(self.url + "/api/camera.jpg")
         self.assertEqual(error.exception.code, 404)
 
+    def capture_request(self, payload):
+        return Request(self.url + "/api/capture", data=payload, method="POST")  # noqa: S310 - local test server
+
     def test_commands_require_token(self):
-        request = Request(self.url + "/api/capture", data=b"{}", method="POST")
+        request = self.capture_request(b"{}")
         with self.assertRaises(HTTPError) as error:
-            urlopen(request)
+            self.open_local(request)
         self.assertEqual(error.exception.code, 403)
         self.assertEqual(self.server.simulation.started, [])
-        request.add_header("X-Simulation-Token", "test-token")
-        with urlopen(request) as response:
+        request.add_header("X-Simulation-Token", self.server.token)
+        with self.open_local(request) as response:
             self.assertTrue(json.load(response)["ok"])
         self.assertEqual(self.server.simulation.started, [("capture", False)])
 
     def test_invalid_json_does_not_start_job(self):
-        request = Request(
-            self.url + "/api/capture", data=b"{", method="POST", headers={"X-Simulation-Token": "test-token"}
-        )
+        request = self.capture_request(b"{")
+        request.add_header("X-Simulation-Token", self.server.token)
         with self.assertRaises(HTTPError) as error:
-            urlopen(request)
+            self.open_local(request)
         self.assertEqual(error.exception.code, 400)
         self.assertEqual(self.server.simulation.started, [])
 
@@ -112,9 +122,8 @@ class CameraCommandTests(unittest.TestCase):
         simulation.move_camera("rotate", 0.1, -0.2)
         self.assertEqual(simulation.pending_camera, ("rotate", 0.1, -0.2))
         for action, dx, dy in (("bad", 0, 0), ("rotate", float("nan"), 0), ("zoom", 0, 2), ("pan", True, 0)):
-            with self.subTest(action=action, dx=dx, dy=dy):
-                with self.assertRaises(ValueError):
-                    simulation.move_camera(action, dx, dy)
+            with self.subTest(action=action, dx=dx, dy=dy), self.assertRaises(ValueError):
+                simulation.move_camera(action, dx, dy)
 
     def test_camera_movements_accumulate_before_render(self):
         simulation = Simulation.__new__(Simulation)
@@ -170,9 +179,11 @@ class TelemetryTests(unittest.TestCase):
             b"get_angles:[0,0,0,0,0,0]",
             b"get_coords:[100,200,300,180,0,90]",
         ]
-        with mock.patch("viewpoint.robot.telemetry.socket.create_connection", return_value=connection):
-            with self.assertRaisesRegex(RuntimeError, "disabled"):
-                RoboFlowTelemetry("robot").read()
+        with (
+            mock.patch("viewpoint.robot.telemetry.socket.create_connection", return_value=connection),
+            self.assertRaisesRegex(RuntimeError, "disabled"),
+        ):
+            RoboFlowTelemetry("robot").read()
 
     def test_invalid_tcp_feedback_is_rejected(self):
         for coords in (b"[1,2,3]", b"[1,2,3,4,5,NaN]", b"[1,2,3,4,5,true]"):
@@ -185,9 +196,11 @@ class TelemetryTests(unittest.TestCase):
                     b"get_angles:[1,2,3,4,5,6]",
                     b"get_coords:" + coords,
                 ]
-                with mock.patch("viewpoint.robot.telemetry.socket.create_connection", return_value=connection):
-                    with self.assertRaisesRegex(ValueError, "TCP feedback"):
-                        RoboFlowTelemetry("robot").read()
+                with (
+                    mock.patch("viewpoint.robot.telemetry.socket.create_connection", return_value=connection),
+                    self.assertRaisesRegex(ValueError, "TCP feedback"),
+                ):
+                    RoboFlowTelemetry("robot").read()
 
     def test_stale_feedback_is_explicit(self):
         twin = LiveTwin({}, source=None, stale_after=1)

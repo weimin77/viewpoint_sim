@@ -22,5 +22,5 @@ def matrix_to_euler_pose(transform, *, axes, length_unit, angle_unit):
     scale = 1000.0 if length_unit == "mm" else 1.0
     position = (matrix[:3, 3] * scale).tolist()
     angles = Rotation.from_matrix(matrix[:3, :3]).as_euler(axes, degrees=angle_unit == "deg")
-    by_axis = dict(zip(axes.lower(), angles.tolist()))
+    by_axis = dict(zip(axes.lower(), angles.tolist(), strict=False))
     return position + [by_axis[axis] for axis in "xyz"]

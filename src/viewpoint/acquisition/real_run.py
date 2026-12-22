@@ -12,7 +12,7 @@ the controller still sees one client.
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic, sleep
 
@@ -132,7 +132,7 @@ class RealRunner:
         except Exception:
             try:
                 self.source.command("task_stop()")
-            except Exception:  # noqa: BLE001
+            except Exception:
                 logger.exception("task_stop after a failed station also failed")
             self.state.update(status="failed", busy=False)
             raise
@@ -163,7 +163,7 @@ class RealRunner:
             (self._folder / "real_run.json").write_text(
                 json.dumps(
                     {
-                        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                        "timestamp_utc": datetime.now(UTC).isoformat(),
                         "speed": self.speed,
                         "records": self._records,
                     },

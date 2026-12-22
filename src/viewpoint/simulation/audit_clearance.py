@@ -103,9 +103,9 @@ def main(config=None, seed=2026, trials=60):
         for margin in margins:
             world.checker.margin_m = margin
             cells = []
-            for name, points in groups.items():
+            for points in groups.values():
                 hits, example = 0, ""
-                for q, tag in points:
+                for q, _tag in points:
                     world.set_q(q)
                     bad = world.checker.violation()
                     if bad:
@@ -118,7 +118,7 @@ def main(config=None, seed=2026, trials=60):
         print("\nfirst offender per group at the largest margin (60 mm):")
         world.checker.margin_m = margins[-1]
         for name, points in groups.items():
-            for q, tag in points:
+            for q, _tag in points:
                 world.set_q(q)
                 bad = world.checker.violation()
                 if bad:

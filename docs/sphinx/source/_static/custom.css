@@ -1,0 +1,15 @@
+.wy-nav-content {max-width:1130px;}
+body, h1, h2, h3, h4, .wy-menu-vertical {font-family:"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;}
+.rst-content h1, .rst-content h2, .rst-content h3 {color:#153c50; line-height:1.45;}
+.rst-content h2 {border-bottom:1px solid #dce7ea; padding-bottom:.32em; margin-top:1.45em;}
+.rst-content p, .rst-content li {line-height:1.8;}
+.rst-content a {color:#086978;}
+.rst-content figure {margin:1.25rem 0 1.7rem; text-align:center;}
+.rst-content figure img {border-radius:7px; box-shadow:0 2px 9px #102c421c;}
+.rst-content figcaption p {color:#405766; text-align:left; font-size:.92rem; margin-top:.7rem;}
+.rst-content .wy-table-responsive table td, .rst-content .wy-table-responsive table th {white-space:normal; vertical-align:top; line-height:1.65;}
+.rst-content code.literal {color:#8e3b24; overflow-wrap:anywhere;}
+.rst-content pre {line-height:1.55;}
+.rst-content .pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;}
+.rst-content .pair figure {margin:.45rem 0 1.25rem;}
+@media(max-width:680px){.rst-content .pair{grid-template-columns:1fr;} .wy-nav-content{padding:1.2rem;}}

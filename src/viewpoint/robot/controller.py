@@ -94,7 +94,7 @@ def select_points(points, point_ids=None):
 
 
 def _controller_pose_matrix(coords, axes):
-    by_axis = dict(zip("xyz", coords[3:]))
+    by_axis = dict(zip("xyz", coords[3:], strict=False))
     matrix = np.eye(4)
     matrix[:3, :3] = Rotation.from_euler(axes, [by_axis[axis] for axis in axes.lower()], degrees=True).as_matrix()
     matrix[:3, 3] = coords[:3] / 1000

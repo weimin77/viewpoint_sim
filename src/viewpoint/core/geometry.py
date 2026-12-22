@@ -28,7 +28,7 @@ def apply(T, points):
 
 
 def box_vertices(lo, hi):
-    return np.array(list(product(*zip(lo, hi))), dtype=float)
+    return np.array(list(product(*zip(lo, hi, strict=False))), dtype=float)
 
 
 def look_at(eye, target, up=(0, 1, 0)):

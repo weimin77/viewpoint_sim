@@ -12,12 +12,12 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path.cwd()
-
 from viewpoint.robot.robot_link import Link, RobotLinkError, command_station, read_state
 from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import load_config
 from viewpoint.simulation.kinematics import Kinematics
+
+ROOT = Path.cwd()
 
 
 def main(argv=None):
@@ -63,8 +63,8 @@ def main(argv=None):
         try:
             reply = link.send("task_stop()\n")
             print(f"task_stop reply: {reply!r}")
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as stop_error:
+            print(f"Unable to confirm task_stop: {stop_error}")
         return 1
     finally:
         link.close()

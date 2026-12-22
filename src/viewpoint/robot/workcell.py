@@ -28,10 +28,11 @@ INTRINSICS_KEYS = ("width", "height", "fx", "fy", "cx", "cy")
 
 
 def stream_signature(camera):
-    return tuple(
-        tuple(camera[stream][key] for key in (*INTRINSICS_KEYS, "fps", "distortion")) + tuple(camera[stream]["coeffs"])
+    streams = tuple(
+        (*(camera[stream][key] for key in (*INTRINSICS_KEYS, "fps", "distortion")), *camera[stream]["coeffs"])
         for stream in ("rgb", "depth", "depth_aligned")
-    ) + (camera["serial"], camera["T_CD"], camera["depth_scale_m"])
+    )
+    return (*streams, camera["serial"], camera["T_CD"], camera["depth_scale_m"])
 
 
 def read_planning_config(path=DEFAULT_CONFIG_PATH):

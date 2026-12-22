@@ -1,0 +1,32 @@
+# Template-owned paths. Downstream edits must be upstreamed or declared in
+# .github/project/scaffold.json tolerated (with why/exit/patch and budget).
+# Project-owned paths intentionally excluded: pyproject.toml, src/**, tests/**, docs/**,
+# README.md, LICENSE, NOTICE, .github/project/**, .github/misc/CONTRACTS.md,
+# .github/misc/contracts/**, .github/misc/THIRD_PARTY_NOTICES.md,
+# .github/misc/neutral-exceptions.json, workspace/**. (neutral-exceptions.json is project-owned
+# and intentionally not listed on this surface).
+.github/workflows/**
+.github/misc/*.py
+.github/misc/*.mjs
+.github/misc/pyproject.schema.json
+.github/misc/scaffold-paths.txt
+.github/misc/.releaserc.json
+.github/misc/commitlint.config.js
+.github/misc/commitlint-plugin-canonical.js
+.github/misc/gitmoji.json
+.github/misc/package.json
+.github/misc/package-lock.json
+.github/misc/.gitleaks.toml
+.github/misc/.pre-commit-config.yaml
+.github/misc/labels.yml
+.github/misc/rulesets/**
+.github/misc/apply-main-rules.sh
+.github/misc/templates/**
+.github/misc/tests/**
+.github/skills/**
+.github/CONTRIBUTING.md
+.github/CODEOWNERS
+.github/PULL_REQUEST_TEMPLATE.md
+.github/dependabot.yml
+.vscode/**
+.devcontainer/**

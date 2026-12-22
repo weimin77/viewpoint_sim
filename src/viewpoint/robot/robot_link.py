@@ -52,7 +52,7 @@ class Link:
         self.socket.sendall(text.encode("ascii"))
         try:
             return self.socket.recv(4096).decode("ascii", "replace").strip()
-        except socket.timeout:
+        except TimeoutError:
             return "<no reply>"
 
 

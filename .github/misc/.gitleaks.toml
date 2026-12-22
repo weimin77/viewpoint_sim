@@ -1,0 +1,17 @@
+title = "Scaffold gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Template manifests, hashes, generated docs and lockfile digests are not secrets"
+paths = [
+  '''docs/sphinx/build/.*''',
+  '''\.github/misc/contracts/.*''',
+  '''\.github/misc/package-lock\.json''',
+  '''\.github/project/scaffold\.json''',
+  '''tests/.*''',
+]
+regexes = [
+  '''md5=[0-9a-f]{8}''',
+]

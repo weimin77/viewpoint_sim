@@ -1,8 +1,10 @@
 """Start the real-robot workstation."""
 
-from viewpoint.gui.desktop.workstation.app import Workstation, main
+from viewpoint.interfaces import interface
 
-__all__ = ["Workstation", "main"]
+
+def main() -> int:
+    return interface("pro630-workstation")()
 
 
 if __name__ == "__main__":

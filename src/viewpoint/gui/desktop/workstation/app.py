@@ -12,42 +12,19 @@ from tkinter import font as tkfont
 import numpy as np
 from PIL import Image
 
-from viewpoint.gui.desktop import widgets as sim_ui
-from viewpoint.perception.cloud_io import write_ply
-from viewpoint.planning import matrix_to_euler_pose
-from viewpoint.robot.controller import Settings, _controller_pose_matrix, connect_robot
-from viewpoint.robot.workcell import (
-    INTRINSICS_KEYS,
-    capture_scene,
-    checked_depth_range,
-    checked_intrinsics,
-    import_hand_eye,
-    import_scene,
-    make_plan,
-    read_planning_config,
-    read_transform_file,
-)
-
-from .capture import collect
+from ...providers import service
+from .. import widgets as sim_ui
 from .cloud_preview import CloudPreview
 from .layout import build_layout, button, field, form_row, note, section
-from .settings import (
-    ROBOT_ADVANCED_FIELDS,
-    ROBOT_PATH,
-    SAMPLING_FIELDS,
-    entered_number,
-    plan_summary,
-    read_camera_setup,
-    read_preferences,
-    read_robot_config,
-    save_workstation_settings,
-)
+
+workstation = service("workstation")
+
 
 MATRIX_FILES = [("Matrix", ("*.json", "*.txt", "*.csv"))]
 
 
 def _open_robot(settings):
-    connection = connect_robot(settings)
+    connection = workstation.connect_robot(settings)
     robot = connection.__enter__()
     try:
         joints = robot.read_joints()
@@ -76,8 +53,8 @@ class Workstation:
         self.feedback = None
         self.connection = self.robot = self.world = self.plan = None
         self.sampling_window = None
-        planning = read_planning_config()
-        preferences = read_preferences(planning)
+        planning = workstation.read_planning_config()
+        preferences = workstation.read_preferences(planning)
         self.cloud_transform = preferences["cloud_transform"]
         self.initial_layers = preferences["layers"]
         self.closing = False
@@ -87,13 +64,13 @@ class Workstation:
         self.plan_status = tk.StringVar(value="Load a scene and select both regions.")
         self.config = preferences["robot_path"]
         try:
-            self.robot_config = read_robot_config(self.config)
+            self.robot_config = workstation.read_robot_config(self.config)
         except FileNotFoundError:
-            self.config = str(ROBOT_PATH)
-            self.robot_config = read_robot_config(self.config)
+            self.config = str(workstation.ROBOT_PATH)
+            self.robot_config = workstation.read_robot_config(self.config)
             self.status.set("Saved robot settings file missing. Loaded the default file.")
         self.host, self.speed, self.axes = tk.StringVar(), tk.StringVar(), tk.StringVar()
-        self.robot_options = {key: tk.StringVar() for key in ROBOT_ADVANCED_FIELDS}
+        self.robot_options = {key: tk.StringVar() for key in workstation.ROBOT_ADVANCED_FIELDS}
         self.fill_robot_fields()
         self.serial = tk.StringVar(value=preferences["serial"])
         self.tcp = tk.StringVar()
@@ -102,13 +79,13 @@ class Workstation:
         self.scene_size = tk.StringVar()
         camera = planning["camera"]
         rgb = camera.get("rgb", {})
-        self.intrinsics = {key: tk.StringVar(value=str(rgb.get(key, ""))) for key in INTRINSICS_KEYS}
+        self.intrinsics = {key: tk.StringVar(value=str(rgb.get(key, ""))) for key in workstation.INTRINSICS_KEYS}
         depth_range = camera.get("depth_range", camera.get("depth_range_mm"))
         if depth_range is None:
             depth_range = 1000 * np.asarray(camera.get("depth_range_m", (0.07, 0.5)))
         self.depth_limits = [tk.StringVar(value=str(limit)) for limit in depth_range]
         self.sampling_fields = {}
-        for key in SAMPLING_FIELDS:
+        for key in workstation.SAMPLING_FIELDS:
             value = preferences["sampling"].get(key, "")
             text = " ".join(map(str, value)) if isinstance(value, list) else str(value)
             self.sampling_fields[key] = tk.StringVar(value=text)
@@ -228,7 +205,7 @@ class Workstation:
         path = filedialog.askopenfilename(parent=self.root.grab_current() or self.root, filetypes=[("JSON", "*.json")])
         if path:
             try:
-                config = read_robot_config(path)
+                config = workstation.read_robot_config(path)
             except (OSError, ValueError) as error:
                 self.error(error)
                 return
@@ -241,8 +218,8 @@ class Workstation:
         fields = {"host": self.host, "speed": self.speed, "axes": self.axes, **self.robot_options}
         for key, variable in fields.items():
             value = self.robot_config.get(key)
-            if value is None and key in ROBOT_ADVANCED_FIELDS:
-                value = getattr(Settings, key)
+            if value is None and key in workstation.ROBOT_ADVANCED_FIELDS:
+                value = getattr(workstation.Settings, key)
             variable.set("" if value is None else str(value))
 
     def robot_values(self):
@@ -258,7 +235,7 @@ class Workstation:
             raise ValueError("Robot tolerances and timing must be positive")
         values.update(fields)
         if all(values[key] is not None for key in ("host", "speed", "axes")):
-            Settings.from_mapping(values)
+            workstation.Settings.from_mapping(values)
         return values
 
     def save_settings(self):
@@ -278,7 +255,7 @@ class Workstation:
                 sampling=self.sampling_options(),
                 cloud_transform=None if self.cloud_transform is None else np.asarray(self.cloud_transform).tolist(),
             )
-            save_workstation_settings(robot, preferences, intrinsics=intrinsics, depth_range=depth_range)
+            workstation.save_workstation_settings(robot, preferences, intrinsics=intrinsics, depth_range=depth_range)
             self.robot_config = robot
         except Exception as error:
             self.error(error)
@@ -303,7 +280,7 @@ class Workstation:
         button(row, "Import B to Base", partial(self.load_robot_matrix, "T_base_B"))
         button(row, "Import flange/TCP", partial(self.load_robot_matrix, "T_F_tcp"))
         note(content, "Import calibrated T_base_B or T_F_tcp. Matrix translations use mm.")
-        for key, label in ROBOT_ADVANCED_FIELDS.items():
+        for key, label in workstation.ROBOT_ADVANCED_FIELDS.items():
             field(content, label, self.robot_options[key])
         button(form_row(content), "Done", window.destroy, primary=True)
 
@@ -311,7 +288,7 @@ class Workstation:
         path = filedialog.askopenfilename(parent=self.root.grab_current() or self.root, filetypes=MATRIX_FILES)
         if path:
             try:
-                self.robot_config[key] = read_transform_file(path, key).tolist()
+                self.robot_config[key] = workstation.read_transform_file(path, key).tolist()
             except (OSError, TypeError, ValueError) as error:
                 self.error(error)
                 return
@@ -324,7 +301,7 @@ class Workstation:
             self.worker(partial(self.connection.__exit__, None, None, None), self.disconnected, "Disconnecting")
             return
         try:
-            settings = Settings.from_mapping(self.robot_values())
+            settings = workstation.Settings.from_mapping(self.robot_values())
         except Exception as error:
             self.error(error)
             return
@@ -358,8 +335,8 @@ class Workstation:
         if self.closing:
             return
         if self.world is None:
-            from viewpoint.simulation.config import load_config
-            from viewpoint.simulation.world import World
+            load_config = service("simulation").load_config
+            World = service("simulation").World
 
             try:
                 world = World(load_config())
@@ -393,7 +370,7 @@ class Workstation:
         def read():
             settings = robot.settings
             flange = robot.read_flange()
-            return matrix_to_euler_pose(
+            return workstation.matrix_to_euler_pose(
                 settings.T_base_B @ flange @ settings.T_F_tcp, axes=settings.axes, length_unit="mm", angle_unit="deg"
             )
 
@@ -408,7 +385,7 @@ class Workstation:
             return
         try:
             coords = self.vector(self.tcp.get(), 6)
-            target = _controller_pose_matrix(coords, self.robot.settings.axes)
+            target = workstation._controller_pose_matrix(coords, self.robot.settings.axes)
         except Exception as error:
             self.error(error)
             return
@@ -442,7 +419,7 @@ class Workstation:
         if not path:
             return
         try:
-            import_hand_eye(path, self.matrix_unit.get())
+            workstation.import_hand_eye(path, self.matrix_unit.get())
         except Exception as error:
             self.error(error)
             return
@@ -453,17 +430,17 @@ class Workstation:
 
     def entered_intrinsics(self):
         rgb = {
-            key: entered_number(value.get(), f"RGB {key} in Settings → Camera options")
+            key: workstation.entered_number(value.get(), f"RGB {key} in Settings → Camera options")
             for key, value in self.intrinsics.items()
         }
-        return checked_intrinsics(rgb)
+        return workstation.checked_intrinsics(rgb)
 
     def entered_depth_range(self):
         values = [
-            entered_number(variable.get(), f"{label} depth (mm) in Settings → Camera options")
-            for label, variable in zip(("Near", "Far"), self.depth_limits)
+            workstation.entered_number(variable.get(), f"{label} depth (mm) in Settings → Camera options")
+            for label, variable in zip(("Near", "Far"), self.depth_limits, strict=False)
         ]
-        return checked_depth_range(values)
+        return workstation.checked_depth_range(values)
 
     def detect_camera(self):
         if self.future is not None:
@@ -477,7 +454,7 @@ class Workstation:
                 self.intrinsics[key].set(str(value))
             self.status.set("Loaded RGB intrinsics from RealSense")
 
-        self.worker(partial(read_camera_setup, self.serial.get().strip()), apply, "Reading RealSense")
+        self.worker(partial(workstation.read_camera_setup, self.serial.get().strip()), apply, "Reading RealSense")
 
     def edit_camera_options(self):
         if self.future is not None:
@@ -490,7 +467,7 @@ class Workstation:
                 field(row, key, self.intrinsics[key], compact=True)
         section(content, "Allowed depth (mm)")
         row = form_row(content)
-        for label, limit in zip(("Near", "Far"), self.depth_limits):
+        for label, limit in zip(("Near", "Far"), self.depth_limits, strict=False):
             field(row, label, limit, compact=True)
         button(form_row(content), "Done", window.destroy, primary=True)
 
@@ -504,7 +481,7 @@ class Workstation:
         path = filedialog.askopenfilename(parent=self.root, filetypes=[("Point cloud", ("*.pcd", "*.ply"))])
         if path:
             self.worker(
-                partial(import_scene, path, unit, self.cloud_transform),
+                partial(workstation.import_scene, path, unit, self.cloud_transform),
                 partial(self.show_scene, title=Path(path).name),
                 "Reading point cloud",
             )
@@ -515,7 +492,7 @@ class Workstation:
         path = filedialog.askopenfilename(parent=self.root, filetypes=MATRIX_FILES)
         if path:
             try:
-                self.cloud_transform = read_transform_file(path, "T_B_cloud")
+                self.cloud_transform = workstation.read_transform_file(path, "T_B_cloud")
             except Exception as error:
                 self.error(error)
                 return
@@ -553,7 +530,7 @@ class Workstation:
             self.show_scene(scene, title="Live workcell")
 
         self._clear_scene()
-        self.worker(partial(capture_scene, self.robot, serial), accept, "Capturing workcell point cloud")
+        self.worker(partial(workstation.capture_scene, self.robot, serial), accept, "Capturing workcell point cloud")
 
     def preview_cloud(self):
         if self.future is not None or self.closing:
@@ -591,7 +568,7 @@ class Workstation:
                 if Path(path).suffix.lower() == ".npz":
                     np.savez_compressed(path, xyz_B_mm=scene.xyz_mm, rgb=scene.colors)
                 else:
-                    write_ply(path, scene.xyz_mm, scene.colors)
+                    workstation.write_ply(path, scene.xyz_mm, scene.colors)
                 self.status.set(f"Point cloud saved  /  {Path(path).name}")
             except OSError as error:
                 self.error(error)
@@ -651,7 +628,7 @@ class Workstation:
         window.transient(self.root)
         content = ttk.Frame(window, padding=16)
         content.pack(fill="both", expand=True)
-        for key, label in SAMPLING_FIELDS.items():
+        for key, label in workstation.SAMPLING_FIELDS.items():
             field(content, label, self.sampling_fields[key])
         note(content, "Leave blank to use the tray bounds and the planner configuration defaults.")
         button(form_row(content), "Done", window.destroy, primary=True)
@@ -666,10 +643,10 @@ class Workstation:
                 try:
                     overrides[key] = self.vector(text, 2)
                 except ValueError as error:
-                    raise ValueError(f"{SAMPLING_FIELDS[key]} needs two finite numbers") from error
+                    raise ValueError(f"{workstation.SAMPLING_FIELDS[key]} needs two finite numbers") from error
             else:
                 convert = int if key == "max_attempts_per_height" else float
-                overrides[key] = entered_number(text, SAMPLING_FIELDS[key], convert)
+                overrides[key] = workstation.entered_number(text, workstation.SAMPLING_FIELDS[key], convert)
         return overrides
 
     def entered_layers(self):
@@ -678,8 +655,8 @@ class Workstation:
         layers = []
         heights = set()
         for i, (_, height_field, count_field) in enumerate(self.layer_rows, 1):
-            height = entered_number(height_field.get(), f"layer {i} Height (mm)")
-            count = entered_number(count_field.get(), f"layer {i} Photos", int)
+            height = workstation.entered_number(height_field.get(), f"layer {i} Height (mm)")
+            count = workstation.entered_number(count_field.get(), f"layer {i} Photos", int)
             if height <= 0 or count < 1:
                 raise ValueError(f"Layer {i}: Height and Photos must be positive")
             if height in heights:
@@ -715,7 +692,7 @@ class Workstation:
 
     def planning_tray_height(self):
         try:
-            return entered_number(self.tray_z.get(), "Tray surface Z (mm)")
+            return workstation.entered_number(self.tray_z.get(), "Tray surface Z (mm)")
         except ValueError as error:
             message = f"{error}. Use Scene → Pick tray Z to click the tray surface or type its height."
             self.steps.select(self.scene_step)
@@ -739,7 +716,7 @@ class Workstation:
             if not self.cloud.food_z_confirmed:
                 raise ValueError("Adjust the food box height in 3D view or Side XZ before generating poses")
             layers = self.entered_layers()
-            result = make_plan(
+            result = workstation.make_plan(
                 scene,
                 self.cloud.food,
                 self.cloud.tray,
@@ -751,7 +728,7 @@ class Workstation:
             )
             raw, points, achieved = result
             self.plan = (raw, points, [count for _, count in layers]) if points else None
-            self.plan_status.set(plan_summary(layers, achieved, self.cloud.tray))
+            self.plan_status.set(workstation.plan_summary(layers, achieved, self.cloud.tray))
             self.render_pose_list()
             self.cloud.set_poses(points, raw["camera"]["rgb"])
             self.show_orbit()
@@ -767,7 +744,9 @@ class Workstation:
         settings = self.robot.settings if self.robot else None
         for point in self.plan[1]:
             pose = (
-                matrix_to_euler_pose(settings.tcp_target(point), axes=settings.axes, length_unit="mm", angle_unit="deg")
+                workstation.matrix_to_euler_pose(
+                    settings.tcp_target(point), axes=settings.axes, length_unit="mm", angle_unit="deg"
+                )
                 if settings
                 else point.pose
             )
@@ -805,7 +784,16 @@ class Workstation:
         self.views.select(self.image_tab)
         self.worker(
             partial(
-                collect, self.robot, serial, output, self.cloud.scene, raw, points, counts, self.publish, self.cancel
+                workstation.collect,
+                self.robot,
+                serial,
+                output,
+                self.cloud.scene,
+                raw,
+                points,
+                counts,
+                self.publish,
+                self.cancel,
             ),
             lambda arrivals: self.status.set(f"Saved {len(arrivals)} views  /  {output}"),
             "Acquiring RGB-D images",

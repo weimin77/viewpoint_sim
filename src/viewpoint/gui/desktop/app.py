@@ -5,7 +5,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from viewpoint.gui.desktop.widgets import (
+from ..providers import service
+from .widgets import (
     ACCENT,
     BACKGROUND,
     ERROR,
@@ -161,8 +162,8 @@ class SimulationDesktop:
                 self.stop_button.configure(state="disabled")
 
     def render_home(self):
-        from viewpoint.simulation.config import load_config
-        from viewpoint.simulation.world import World
+        load_config = service("simulation").load_config
+        World = service("simulation").World
 
         try:
             cfg = load_config(self.config.get().strip() or None)
@@ -178,9 +179,9 @@ class SimulationDesktop:
         folder = Path(output) if output else Path("outputs") / datetime.now().strftime("desktop_%Y%m%d_%H%M%S_%f")
 
         def acquire():
-            from viewpoint.simulation.config import load_config
-            from viewpoint.simulation.planner import run
-            from viewpoint.simulation.world import World
+            load_config = service("simulation").load_config
+            run = service("simulation").run
+            World = service("simulation").World
 
             with World(load_config(config), gui=True, speed=self.speed, viewer_factory=self.scene.attach) as world:
 
@@ -199,7 +200,7 @@ class SimulationDesktop:
         self._perform(acquire, f"Capturing - {folder}")
 
     def start_replay(self):
-        from viewpoint.simulation.replay import replay
+        replay = service("simulation").replay
 
         result = self.result.get().strip()
         if not result:

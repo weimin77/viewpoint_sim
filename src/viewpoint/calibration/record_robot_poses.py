@@ -11,8 +11,9 @@ Output defaults to ``outputs/robot_poses/poses.jsonl`` (gitignored).
 """
 
 import argparse
+import contextlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic, sleep, time
 
@@ -59,10 +60,8 @@ def main(argv=None):
     if output.exists():
         for line in output.read_text(encoding="utf-8").splitlines():
             if line.strip():
-                try:
+                with contextlib.suppress(json.JSONDecodeError):
                     records.append(json.loads(line))
-                except json.JSONDecodeError:
-                    pass
     if records:
         print(f"Continuing: {len(records)} pose(s) already in {output}.", flush=True)
     last_sample = None
@@ -118,7 +117,7 @@ def main(argv=None):
                     continue
                 record = {
                     "index": len(records) + 1,
-                    "captured_utc": datetime.now(timezone.utc).isoformat(),
+                    "captured_utc": datetime.now(UTC).isoformat(),
                     "unix_s": time(),
                     "joints_deg": [float(value) for value in sample["joints_deg"]],
                     "tcp_pose_mm_deg": [float(value) for value in sample["tcp_pose"]],

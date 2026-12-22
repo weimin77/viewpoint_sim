@@ -12,8 +12,6 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path.cwd()
-
 from viewpoint.calibration.mapping import (
     ROTATION_WEIGHT_MM_PER_DEG,
     refine_joint_offsets,
@@ -24,6 +22,8 @@ from viewpoint.calibration.mapping import (
 from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import load_config
 from viewpoint.simulation.kinematics import Kinematics
+
+ROOT = Path.cwd()
 
 
 def load_poses(path):

@@ -1,0 +1,87 @@
+name: Template bootstrap
+
+on:
+  workflow_call:
+    inputs:
+      package_name:
+        description: Optional distribution name override for non-identifier repository names
+        required: false
+        type: string
+        default: ""
+      import_name:
+        description: Optional Python import name override
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Detect template initialization
+        id: detect
+        env:
+          INPUT_PACKAGE_NAME: ${{ inputs.package_name || '' }}
+          INPUT_IMPORT_NAME: ${{ inputs.import_name || '' }}
+        run: |
+          args=()
+          if [ -n "$INPUT_PACKAGE_NAME" ]; then args+=(--name "$INPUT_PACKAGE_NAME"); fi
+          if [ -n "$INPUT_IMPORT_NAME" ]; then args+=(--import-name "$INPUT_IMPORT_NAME"); fi
+          python .github/misc/init.py --detect --from-event --github-output "$GITHUB_OUTPUT" "${args[@]}"
+
+      - name: Apply structured rename and materialize skills view
+        if: steps.detect.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_PACKAGE_NAME: ${{ steps.detect.outputs.package_name }}
+          TARGET_IMPORT_NAME: ${{ steps.detect.outputs.import_name }}
+        run: |
+          args=(--from-event)
+          if [ -n "$TARGET_PACKAGE_NAME" ]; then args+=(--name "$TARGET_PACKAGE_NAME"); fi
+          if [ -n "$TARGET_IMPORT_NAME" ]; then args+=(--import-name "$TARGET_IMPORT_NAME"); fi
+          python .github/misc/init.py "${args[@]}"
+          python .github/skills/_shared/skillkit/cli.py sync --view-mode copy
+          python .github/skills/_shared/skillkit/cli.py sync --check --require
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          python .github/misc/gates.py all
+          python .github/misc/gates.py build
+          git add -A
+          git add -f .agents/skills
+          if git diff --cached --quiet; then
+            echo "::notice::no changes to commit after initialization"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(:wrench:): initialize project identity"
+          if git push; then
+            echo "::notice::template initialization pushed"
+            simulate_messages=$'build(:building_construction:): post-bootstrap verification\ntest(:beer:): post-bootstrap verification\ndocs(:book:): post-bootstrap verification\nfix(:shield:): post-bootstrap verification\nfeat(:art:): post-bootstrap verification'
+            if command -v gh >/dev/null 2>&1; then
+              if gh workflow run ci-orchestrator.yml --ref main --field simulate_messages="$simulate_messages"; then
+                echo "::notice::dispatched post-bootstrap verification CI run"
+              else
+                echo "::warning::could not dispatch post-bootstrap verification run; run ci-orchestrator.yml manually"
+              fi
+            else
+              echo "::warning::gh CLI unavailable; run ci-orchestrator.yml manually"
+            fi
+          else
+            echo "::warning::could not push the initialization commit (branch protection or missing contents: write)"
+            echo "::warning::run manually: python .github/misc/init.py --name $TARGET_PACKAGE_NAME --import-name $TARGET_IMPORT_NAME && git add -A && git add -f .agents/skills && git commit -m 'chore(:wrench:): initialize project identity' && git push"
+          fi

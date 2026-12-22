@@ -104,8 +104,10 @@ class CameraTests(unittest.TestCase):
             fake_frames(2, 2, 0),
             RuntimeError("Camera disconnected"),
         ]
-        with self.assertRaisesRegex(RuntimeError, "Camera disconnected"):
-            with realsense_capture("12345", self.output) as capture:
-                capture(self.arrival)
+        with (
+            self.assertRaisesRegex(RuntimeError, "Camera disconnected"),
+            realsense_capture("12345", self.output) as capture,
+        ):
+            capture(self.arrival)
         self.pipeline.stop.assert_called_once()
         self.assertEqual(list(self.output.iterdir()), [])

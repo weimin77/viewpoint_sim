@@ -10,18 +10,18 @@ the arm through the guarded L1 path and grabs one real frame per view.
 
 import argparse
 import json
-import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
 
-ROOT = Path.cwd()
-
+from viewpoint.acquisition.real_capture import RemoteCapture
 from viewpoint.robot.robot_link import Link, command_station
 from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import load_config
 from viewpoint.simulation.kinematics import Kinematics
+
+ROOT = Path.cwd()
 
 REMOTE_SCRIPT = "/home/pi/realsense_ws/src/pi_grab_color.py"
 REMOTE_DIR = "~/realsense_ws/data/handeye_fk"
@@ -98,15 +98,7 @@ def main(argv=None):
             print(
                 f"STATION COMPLETE {tag}: error {ack['error_deg']:.3f} deg after {ack['samples']} samples", flush=True
             )
-            subprocess.run(
-                ["ssh", args.ssh, f"python3 {REMOTE_SCRIPT} --tag {tag} --out {REMOTE_DIR}"],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
-            local = Path(session) / f"{tag}.png"
-            subprocess.run(["scp", "-q", f"{args.ssh}:{REMOTE_DIR}/{tag}.png", str(local)], check=True, timeout=60)
+            local = RemoteCapture(args.ssh, REMOTE_SCRIPT, REMOTE_DIR, Path(session)).grab(tag)
             records.append(
                 {
                     "id": tag,
@@ -131,19 +123,19 @@ def main(argv=None):
             tolerance_deg=args.settle_deg,
             timeout_s=args.timeout,
         )
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:
         print(f"ABORT: {error}")
         try:
             reply = link.send("task_stop()\n")
             print(f"task_stop reply: {reply!r}")
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as stop_error:
+            print(f"Unable to confirm task_stop: {stop_error}")
         return 1
     finally:
         (Path(session) / "run.json").write_text(
             json.dumps(
                 {
-                    "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                    "timestamp_utc": datetime.now(UTC).isoformat(),
                     "views_source": str(views_file),
                     "records": records,
                 },

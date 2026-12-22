@@ -1,0 +1,7 @@
+{
+  "extends": "default",
+  "sampling": {
+    "heights_above_tray_m": [0.30, 0.36, 0.42],
+    "target_per_height": 2
+  }
+}

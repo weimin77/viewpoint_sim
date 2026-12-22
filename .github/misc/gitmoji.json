@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "tokens": {
+    ":building_construction:": "build",
+    ":beer:": "tests",
+    ":book:": "docs",
+    ":shield:": "security_scan",
+    ":package:": "release",
+    ":art:": "gui_package"
+  },
+  "tooling_tokens": [
+    ":wrench:"
+  ],
+  "automation_scopes": {
+    "chore": [
+      "release",
+      "deps",
+      "deps-dev"
+    ],
+    "build": [
+      "deps"
+    ]
+  }
+}

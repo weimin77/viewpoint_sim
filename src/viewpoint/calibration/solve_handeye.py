@@ -58,7 +58,7 @@ def board_pose(image_path, preview=None):
 def board_spread(X, records, board_poses):
     """Spread of the board pose in the base frame when the same X is applied."""
     positions, rotations = [], []
-    for record, (rotation, translation) in zip(records, board_poses):
+    for record, (rotation, translation) in zip(records, board_poses, strict=False):
         flange = np.array(record["T_BF_m"])
         board = np.eye(4)
         board[:3, :3] = rotation
@@ -83,7 +83,7 @@ def solve(records, images, method=cv2.CALIB_HAND_EYE_PARK):
             raise RuntimeError(f"board not detected in pose {record['index']}")
         boards.append(pose)
     rotations_g2b, translations_g2b, rotations_t2c, translations_t2c = [], [], [], []
-    for record, (rotation, translation, _) in zip(records, boards):
+    for record, (rotation, translation, _) in zip(records, boards, strict=False):
         flange = np.array(record["T_BF_m"])
         rotations_g2b.append(flange[:3, :3])
         translations_g2b.append(flange[:3, 3] * 1000.0)

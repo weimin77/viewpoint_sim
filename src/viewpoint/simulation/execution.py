@@ -13,6 +13,8 @@ deliberate: each loop moves the model to the state it cares about and then asks
 about that state, so neither can check something other than what it evaluates.
 """
 
+from itertools import pairwise
+
 import mujoco
 import numpy as np
 
@@ -26,7 +28,7 @@ def stats_template(mode):
 
 def _cadence(value):
     """``sync_every`` may be a constant or a callable, so speed can change live."""
-    return int(round(value() if callable(value) else value))
+    return round(value() if callable(value) else value)
 
 
 def edge_duration(delta, motion):
@@ -52,7 +54,7 @@ def kinematic(path, motion, *, set_q, collide, on_frame=None, sync_every=1):
     stats = stats_template(motion["execution_mode"])
     resolution = motion["edge_resolution_rad"]
     frame = 0
-    for start, end in zip(path, path[1:]):
+    for start, end in pairwise(path):
         for q in interpolate(np.array(start), np.array(end), resolution):
             set_q(q)
             reason = collide()
@@ -106,7 +108,7 @@ class Servo:
     def follow(self, path):
         """Track the path edge by edge, then hold the goal until settled."""
         dt = self.model.opt.timestep
-        for start, end in zip(path, path[1:]):
+        for start, end in pairwise(path):
             start, end = np.array(start), np.array(end)
             duration = edge_duration(float(np.max(np.abs(end - start))), self.motion)
             for u in np.linspace(0, 1, max(2, int(np.ceil(duration / dt)) + 1)):

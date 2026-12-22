@@ -1,0 +1,19 @@
+rules:
+  - id: no-eval-or-exec
+    languages: [python]
+    message: Avoid eval/exec in production code; use explicit parsing or dispatch.
+    severity: ERROR
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+    paths:
+      include:
+        - src/**
+  - id: subprocess-shell-true
+    languages: [python]
+    message: Do not pass shell=True to subprocess calls.
+    severity: ERROR
+    pattern: subprocess.$FUNC(..., shell=True, ...)
+    paths:
+      include:
+        - src/**

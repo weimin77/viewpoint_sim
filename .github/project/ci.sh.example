@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Copy to .github/project/ci.sh and chmod +x to add project-owned private gates.
+# The orchestrator runs this script only when it exists and is executable; a missing
+# hook prints a notice and passes. Every private gate should support --selftest and
+# aggregate failures without masking later checks.
+set -uo pipefail
+
+status=0
+run_gate() {
+  local name="$1"
+  shift
+  echo "::group::project gate: ${name}"
+  if ! "$@"; then
+    echo "::error::project gate failed: ${name}"
+    status=1
+  fi
+  echo "::endgroup::"
+}
+
+# Example:
+# run_gate "module-boundary" python .github/project/module_boundary_gate.py
+# run_gate "module-boundary-selftest" python .github/project/module_boundary_gate.py --selftest
+
+exit "${status}"

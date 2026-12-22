@@ -4,6 +4,8 @@ Collision checks are discrete (configurable maximum joint step), not continuous
 collision detection. No dynamics, torque, cable, or timing guarantee is implied.
 """
 
+from itertools import pairwise
+
 import numpy as np
 
 
@@ -20,7 +22,7 @@ def edge_free(world, a, b):
 def path_free(world, path):
     return (
         bool(len(path))
-        and all(edge_free(world, np.array(a), np.array(b)) for a, b in zip(path, path[1:]))
+        and all(edge_free(world, np.array(a), np.array(b)) for a, b in pairwise(path))
         and world.collision(np.array(path[-1])) is None
     )
 

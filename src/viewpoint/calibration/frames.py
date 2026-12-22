@@ -16,8 +16,10 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-import numpy as np
+if TYPE_CHECKING:
+    import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +36,8 @@ class CalibrationError(ValueError):
 
 
 def _as_matrix(value, name):
+    import numpy as np
+
     try:
         matrix = np.array(value, dtype=float)
     except (TypeError, ValueError):
@@ -49,6 +53,8 @@ def rigid_metrics(matrix, *, atol=RIGID_ATOL):
     ``rigid`` uses the same per-element tolerance as the shared planner, so a
     matrix accepted here is also accepted by ``viewpoint.planning``.
     """
+    import numpy as np
+
     matrix = _as_matrix(matrix, "transform")
     rotation = matrix[:3, :3]
     gram = rotation.T @ rotation
@@ -76,6 +82,8 @@ def project_transform(matrix):
     determinant forced to +1, and the bottom row is reset. The translation is
     not touched.
     """
+    import numpy as np
+
     matrix = _as_matrix(matrix, "transform")
     projected = matrix.copy()
     u, _, vt = np.linalg.svd(matrix[:3, :3])
@@ -106,6 +114,8 @@ class NormalizedTransform:
 
 
 def _exactly_rigid(matrix, atol=1e-12):
+    import numpy as np
+
     gram = matrix[:3, :3].T @ matrix[:3, :3]
     return bool(
         np.allclose(gram, np.eye(3), atol=atol, rtol=0)
@@ -234,6 +244,8 @@ def compose_camera_mount(camera, robot=None):
 
 def declared_base_frame(robot):
     """Return the declared model-base to controller-base relation, if any."""
+    import numpy as np
+
     block = (robot or {}).get("base")
     if not isinstance(block, dict) or "T_model_base_controller_base_mm" not in block:
         return None
@@ -256,6 +268,8 @@ def declared_base_frame(robot):
 
 def euler_zyx_matrix(pose_mm_deg):
     """Build a 4x4 from ``[x, y, z, rx, ry, rz]`` with R = Rz(rz) Ry(ry) Rx(rx)."""
+    import numpy as np
+
     values = np.asarray(pose_mm_deg, dtype=float)
     if values.shape != (6,) or not np.isfinite(values).all():
         raise CalibrationError("Expected six finite values [x, y, z, rx, ry, rz]")
@@ -285,6 +299,8 @@ def frame_report(config=None, joints_deg=None, controller_tcp=None):
     camera positions is a *diagnostic only* until the joint mapping and the
     base relation are verified.
     """
+    import numpy as np
+
     from viewpoint.simulation.config import ROOT, load_config, mount_transform
     from viewpoint.simulation.kinematics import Kinematics
 

@@ -6,9 +6,11 @@ single-frame button and by the serial real-acquisition runner.
 """
 
 import logging
+import re
+import shutil
 import subprocess
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from PIL import Image
@@ -26,12 +28,25 @@ class RemoteCapture:
         self.timeout = timeout
         self.jpeg_quality = jpeg_quality
 
-    def grab(self, tag):
+    def grab(self, tag: str) -> Path:
+        if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", tag):
+            raise ValueError("Invalid capture ID")
+        if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@-]*", self.ssh):
+            raise ValueError("Invalid SSH destination")
+        for path in (self.script, self.remote_dir):
+            if not re.fullmatch(r"(?:~/)?[a-zA-Z0-9_./][a-zA-Z0-9_./-]*", path):
+                raise ValueError("Invalid remote capture path")
+        ssh = shutil.which("ssh")
+        scp = shutil.which("scp")
+        if not ssh or not scp:
+            raise FileNotFoundError("Remote capture requires ssh and scp")
         command = f"python3 {self.script} --tag {tag} --out {self.remote_dir}"
-        subprocess.run(["ssh", self.ssh, command], check=True, capture_output=True, text=True, timeout=self.timeout)
+        subprocess.run(  # noqa: S603 - validated arguments passed directly to OpenSSH
+            [ssh, self.ssh, command], check=True, capture_output=True, text=True, timeout=self.timeout
+        )
         png = self.output / f"{tag}.png"
-        subprocess.run(
-            ["scp", "-q", f"{self.ssh}:{self.remote_dir}/{tag}.png", str(png)], check=True, timeout=self.timeout
+        subprocess.run(  # noqa: S603 - validated arguments passed directly to OpenSSH
+            [scp, "-q", f"{self.ssh}:{self.remote_dir}/{tag}.png", str(png)], check=True, timeout=self.timeout
         )
         return png
 
@@ -98,10 +113,10 @@ class RealCapture:
                 self._status.update(
                     ok=True,
                     message=f"Captured {tag}",
-                    captured_utc=datetime.now(timezone.utc).isoformat(),
+                    captured_utc=datetime.now(UTC).isoformat(),
                     image=str(jpeg),
                 )
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:
             logger.exception("Real capture failed")
             with self._lock:
                 self._status.update(ok=False, message=f"Capture failed: {error}")

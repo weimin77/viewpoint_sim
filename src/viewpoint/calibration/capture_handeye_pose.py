@@ -9,18 +9,18 @@ arm moved the station is rejected so a frame is never paired with a stale pose.
 
 import argparse
 import json
-import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
 
-ROOT = Path.cwd()
-
+from viewpoint.acquisition.real_capture import RemoteCapture
 from viewpoint.robot.telemetry import RoboFlowTelemetry, RobotDisabledError
 from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import load_config
 from viewpoint.simulation.kinematics import Kinematics
+
+ROOT = Path.cwd()
 
 SIGNS = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
 OFFSETS_DEG = np.array([0.0, 90.0, 0.0, 90.0, 0.0, 0.0])
@@ -47,13 +47,7 @@ def main(argv=None):
         except RobotDisabledError:
             print("Robot is disabled: leave manual mode so the servos are enabled, then hold the pose and retry.")
             return 3
-        subprocess.run(
-            ["ssh", args.ssh, f"python3 {REMOTE_SCRIPT} --tag {tag} --out {REMOTE_DIR}"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        subprocess.run(["scp", "-q", f"{args.ssh}:{REMOTE_DIR}/{tag}.png", str(out / f"{tag}.png")], check=True)
+        RemoteCapture(args.ssh, REMOTE_SCRIPT, REMOTE_DIR, out).grab(tag)
         try:
             after = source.read()
         except RobotDisabledError:
@@ -76,7 +70,7 @@ def main(argv=None):
     T_BF = kin.fk(q_model)
     record = {
         "index": args.index,
-        "captured_utc": datetime.now(timezone.utc).isoformat(),
+        "captured_utc": datetime.now(UTC).isoformat(),
         "joints_deg": [float(value) for value in before["joints_deg"]],
         "joints_model_deg": (SIGNS * np.array(before["joints_deg"]) + OFFSETS_DEG).tolist(),
         "tcp_pose_mm_deg": [float(value) for value in before["tcp_pose"]],

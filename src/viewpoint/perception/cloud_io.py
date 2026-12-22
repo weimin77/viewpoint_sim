@@ -41,7 +41,7 @@ def _read_ascii(stream, names, counts, count):
     starts = np.cumsum([0, *counts[:-1]])
     return {
         name: columns[:, offset : offset + size].squeeze(axis=1) if size == 1 else columns[:, offset : offset + size]
-        for name, offset, size in zip(names, starts, counts)
+        for name, offset, size in zip(names, starts, counts, strict=False)
     }
 
 
@@ -148,7 +148,10 @@ def _pcd(stream, size):
         count = int(header["WIDTH"][0]) * int(header.get("HEIGHT", ["1"])[0])
     if count <= 0 or count > size * 264:
         raise ValueError("Invalid PCD point count")
-    scalar = [np.dtype("<" + {"I": "i", "U": "u", "F": "f"}[kind] + str(width)) for kind, width in zip(kinds, sizes)]
+    scalar = [
+        np.dtype("<" + {"I": "i", "U": "u", "F": "f"}[kind] + str(width))
+        for kind, width in zip(kinds, sizes, strict=False)
+    ]
     layout = header["DATA"][0].lower()
     if layout == "ascii":
         fields = _read_ascii(stream, names, counts, count)
@@ -159,7 +162,7 @@ def _pcd(stream, size):
     dtype = np.dtype(
         [
             (name, scalar_type, (width,)) if width != 1 else (name, scalar_type)
-            for name, scalar_type, width in zip(names, scalar, counts)
+            for name, scalar_type, width in zip(names, scalar, counts, strict=False)
         ]
     )
     expected = dtype.itemsize * count
@@ -176,7 +179,7 @@ def _pcd(stream, size):
     data = _lzf(stream.read(compressed), expected)
     result = {}
     offset = 0
-    for name, scalar_type, width in zip(names, scalar, counts):
+    for name, scalar_type, width in zip(names, scalar, counts, strict=False):
         field = np.frombuffer(data, dtype=scalar_type, count=count * width, offset=offset)
         result[name] = field if width == 1 else field.reshape(count, width)
         offset += field.nbytes

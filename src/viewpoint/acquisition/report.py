@@ -1,14 +1,20 @@
 """Offline inspection report using only saved simulation results; no CDN required."""
 
+from __future__ import annotations
+
 import base64
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from viewpoint import __version__
 from viewpoint.simulation.config import ROOT
 
+if TYPE_CHECKING:
+    from viewpoint.core.types import Record
 
-def make_report(output, cfg, views, summary):
+
+def make_report(output: str | Path, cfg: Record, views: list[Record], summary: Record) -> None:
     output = Path(output)
     data = json.dumps(dict(config=cfg, views=views, summary=summary), ensure_ascii=False).replace("</", "<\\/")
     template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")

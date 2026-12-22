@@ -4,6 +4,8 @@ Build-time only: uv pip install trimesh pycollada. Runtime uses only the OBJs.
 COLLADA scene transforms and its millimeter unit scale are both respected.
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 from pathlib import Path
@@ -14,7 +16,7 @@ import trimesh
 root = Path.cwd() / "assets/mycobot_pro_630"
 
 
-def main():
+def main() -> None:
     if not list(root.glob("*.dae")):
         raise FileNotFoundError(root)
     derived = []

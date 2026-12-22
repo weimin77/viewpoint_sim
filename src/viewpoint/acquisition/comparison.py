@@ -4,16 +4,22 @@ This experiment reports geometry only, and does not label comparison poses as
 robot-executable without running the full planner on them.
 """
 
+from __future__ import annotations
+
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from viewpoint.core.geometry import inv, look_at, project
 from viewpoint.simulation.feasibility import check as feasibility_check
 
+if TYPE_CHECKING:
+    from viewpoint.core.types import Record
 
-def compare_heights(cfg, views, output):
+
+def compare_heights(cfg: Record, views: list[Record], output: Path) -> list[Record]:
     if not views:
         return []
     first = views[0]

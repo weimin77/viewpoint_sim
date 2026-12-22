@@ -1,12 +1,20 @@
+from __future__ import annotations
+
 import copy
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from viewpoint.calibration import CalibrationError, compose_camera_mount, rigid_metrics
 from viewpoint.core.geometry import transform
 from viewpoint.planning.config import sampling_with_defaults
+
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
+
+    from viewpoint.core.types import FloatArray, Record
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -63,11 +71,14 @@ _DEFAULTS = {
 }
 
 
-def _read_json(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+def _read_json(path: str | Path) -> Record:
+    config: Record = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(config, dict):
+        raise ValueError("Expected a JSON object")
+    return config
 
 
-def _merge(base, overrides):
+def _merge(base: Record, overrides: Record) -> Record:
     """Overlay nested objects and replace arrays and scalar values."""
     result = copy.deepcopy(base)
     for key, value in overrides.items():
@@ -78,7 +89,7 @@ def _merge(base, overrides):
     return result
 
 
-def _expand_config(cfg):
+def _expand_config(cfg: Record) -> Record:
     if "extends" in cfg:
         if cfg["extends"] != "default":
             raise ValueError('extends must be "default"')
@@ -99,7 +110,7 @@ def _expand_config(cfg):
 
     roi = cfg["roi"]
     if "tray_z_B_m" not in roi:
-        corners = np.asarray(roi["tray_corners_B"], dtype=float)
+        corners = np.asarray(roi["tray_corners_B"], dtype=np.float64)
         if corners.shape != (4, 3) or not np.isfinite(corners).all():
             raise ValueError("Expected four finite 3D tray corners")
         if np.ptp(corners[:, 2]) > 0.001:
@@ -110,7 +121,7 @@ def _expand_config(cfg):
     return cfg
 
 
-def _bind_camera_mount(cfg):
+def _bind_camera_mount(cfg: Record) -> None:
     """Resolve camera.hand_eye / camera.T_FC / camera.mount into one matrix.
 
     The resolved matrix is stored in the expanded configuration so capture
@@ -124,7 +135,7 @@ def _bind_camera_mount(cfg):
         cam["hand_eye_report"] = report
         return
     if "T_FC" in cam:
-        matrix = np.asarray(cam["T_FC"], dtype=float)
+        matrix = np.asarray(cam["T_FC"], dtype=np.float64)
         metrics = rigid_metrics(matrix)
         if not metrics["rigid"]:
             raise CalibrationError(
@@ -146,17 +157,17 @@ def _bind_camera_mount(cfg):
     raise ValueError("Specify camera.hand_eye, camera.T_FC or camera.mount")
 
 
-def load_config(path=None):
+def load_config(path: str | Path | None = None) -> Record:
     return validate_config(_read_json(path if path else _DEFAULT_CONFIG_PATH))
 
 
-def validate_config(cfg):
+def validate_config(cfg: Record) -> Record:
     cfg = _expand_config(cfg)
     if cfg["units"] != "m_rad" or cfg["engine"] != "mujoco" or cfg["robot"]["model"] != "myCobot Pro 630":
         raise ValueError("Expected MuJoCo / myCobot Pro 630, lengths in meters and angles in radians")
     mapping = cfg["robot"]["joint_mapping"]
-    signs = np.asarray(mapping.get("signs"), dtype=float)
-    offsets = np.asarray(mapping.get("offsets_deg"), dtype=float)
+    signs = np.asarray(mapping.get("signs"), dtype=np.float64)
+    offsets = np.asarray(mapping.get("offsets_deg"), dtype=np.float64)
     if (
         signs.shape != (6,)
         or not np.isin(signs, (-1.0, 1.0)).all()
@@ -205,33 +216,33 @@ def validate_config(cfg):
     return cfg
 
 
-def joint_mapping(cfg):
+def joint_mapping(cfg: Record) -> tuple[FloatArray, FloatArray]:
     """Return ``(signs, offsets_deg)`` for the controller to URDF joint mapping."""
     mapping = cfg["robot"]["joint_mapping"]
-    return np.asarray(mapping["signs"], dtype=float), np.asarray(mapping["offsets_deg"], dtype=float)
+    return np.asarray(mapping["signs"], dtype=np.float64), np.asarray(mapping["offsets_deg"], dtype=np.float64)
 
 
-def apply_joint_mapping(cfg, joints_deg):
+def apply_joint_mapping(cfg: Record, joints_deg: ArrayLike) -> FloatArray:
     """Convert six controller joint angles (deg) to URDF joint angles (deg)."""
     signs, offsets = joint_mapping(cfg)
-    values = np.asarray(joints_deg, dtype=float)
+    values = np.asarray(joints_deg, dtype=np.float64)
     if values.shape != (6,) or not np.isfinite(values).all():
         raise ValueError("Expected six finite controller joint angles in degrees")
     return signs * values + offsets
 
 
-def mount_transform(cfg):
+def mount_transform(cfg: Record) -> FloatArray:
     cam = cfg["camera"]
     matrix = cam.get("mount_matrix_m")
     if matrix is not None:
-        return np.asarray(matrix, dtype=float)
+        return np.asarray(matrix, dtype=np.float64)
     if "hand_eye" in cam:
         return compose_camera_mount(cam, cfg.get("robot", {}))[0]
     if "T_FC" in cam:
-        return np.asarray(cam["T_FC"], dtype=float)
+        return np.asarray(cam["T_FC"], dtype=np.float64)
     m = cam["mount"]
     return transform(m["translation_F_m"], m["rpy_FC_rad"])
 
 
-def clone(cfg):
+def clone(cfg: Record) -> Record:
     return copy.deepcopy(cfg)

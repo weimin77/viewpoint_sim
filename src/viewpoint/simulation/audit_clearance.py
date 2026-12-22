@@ -12,13 +12,24 @@ returns the saturated ``distmax`` for far pairs, so reading it as a clearance
 needs care and gives no statement about what the checker enforces.
 """
 
-import sys
+from __future__ import annotations
+
+import argparse
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from viewpoint.core.geometry import inv, look_at
 from viewpoint.simulation.config import load_config
 from viewpoint.simulation.world import World
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from mujoco import MjModel
+    from numpy.random import Generator
+
+    from viewpoint.core.types import FloatArray, Record
 
 MARGINS_MM = (10, 12, 15, 20, 25, 30, 35, 40, 45, 50, 60)
 STRUCTURAL = {frozenset(("col_link5", "col_camera_bracket"))}
@@ -27,7 +38,7 @@ STRUCTURAL = {frozenset(("col_link5", "col_camera_bracket"))}
 # lets the bisection below report the clearance the arm actually has left.
 
 
-def collect_poses(world, cfg, rng, per_height=20):
+def collect_poses(world: World, cfg: Record, rng: Generator, per_height: int = 20) -> list[FloatArray]:
     """Reachable, collision-free viewpoints spread over the sampling region."""
     s = cfg["sampling"]
     centre = (np.array(cfg["roi"]["food_min_B"]) + np.array(cfg["roi"]["food_max_B"])) / 2
@@ -47,17 +58,19 @@ def collect_poses(world, cfg, rng, per_height=20):
     return poses
 
 
-def segment_points(qa, qb, step=0.03):
+def segment_points(qa: FloatArray, qb: FloatArray, step: float = 0.03) -> list[FloatArray]:
     """Joint-space samples of the straight segment qa -> qb."""
     n = max(2, int(np.ceil(np.max(np.abs(qb - qa)) / step)) + 1)
     return [qa + (qb - qa) * u for u in np.linspace(0.0, 1.0, n)]
 
 
-def without_structural(pairs, model):
+def without_structural(pairs: list[tuple[int, int, str]], model: MjModel) -> list[tuple[int, int, str]]:
     return [p for p in pairs if frozenset((model.geom(p[0]).name, model.geom(p[1]).name)) not in STRUCTURAL]
 
 
-def bisect_margin(world, points, lo=0.0005, hi=0.40, rounds=24):
+def bisect_margin(
+    world: World, points: list[FloatArray], lo: float = 0.0005, hi: float = 0.40, rounds: int = 24
+) -> float:
     """Largest margin at which every sample point is still violation-free."""
     for _ in range(rounds):
         mid = (lo + hi) / 2
@@ -69,12 +82,12 @@ def bisect_margin(world, points, lo=0.0005, hi=0.40, rounds=24):
     return lo
 
 
-def _violates(world, q):
+def _violates(world: World, q: FloatArray) -> str | None:
     world.set_q(q)
     return world.checker.violation()
 
 
-def main(config=None, seed=2026, trials=60):
+def main(config: str | Path | None = None, seed: int = 2026, trials: int = 60) -> int:
     cfg = load_config(config)
     rng = np.random.default_rng(seed)
     margins = [m / 1000 for m in MARGINS_MM]
@@ -130,7 +143,7 @@ def main(config=None, seed=2026, trials=60):
         # number says anything about hitting the oven, table or tray.
         base_pairs = list(world.checker.pairs)
 
-        def use(pairs):
+        def use(pairs: list[tuple[int, int, str]]) -> None:
             world.checker.pairs = pairs
             world.checker._first = np.array([p[0] for p in pairs], dtype=int)
             world.checker._second = np.array([p[1] for p in pairs], dtype=int)
@@ -156,4 +169,9 @@ def main(config=None, seed=2026, trials=60):
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:]))
+    parser = argparse.ArgumentParser(description="Audit collision margins on simulated joint paths.")
+    parser.add_argument("config", nargs="?")
+    parser.add_argument("seed", nargs="?", type=int, default=2026)
+    parser.add_argument("trials", nargs="?", type=int, default=60)
+    args = parser.parse_args()
+    raise SystemExit(main(args.config, args.seed, args.trials))

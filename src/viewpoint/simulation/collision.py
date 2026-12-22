@@ -21,12 +21,23 @@ self-collision, so adjacent links that merely share a joint axis are not
 reported as touching.
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import mujoco
 import numpy as np
 from defusedxml import ElementTree
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
-def excluded_body_pairs(xml_text, body_id):
+    from mujoco import MjData, MjModel
+
+    from viewpoint.core.types import FloatArray
+
+
+def excluded_body_pairs(xml_text: str, body_id: Callable[[str], int]) -> set[frozenset[int]]:
     """Body pairs the MJCF declares as non-contacts, as frozensets of ids.
 
     ``body_id`` maps a body name to its index in the model; the MJCF text is
@@ -35,11 +46,18 @@ def excluded_body_pairs(xml_text, body_id):
     """
     root = ElementTree.fromstring(xml_text)
     return {
-        frozenset((body_id(edge.get("body1")), body_id(edge.get("body2")))) for edge in root.findall("contact/exclude")
+        frozenset((body_id(edge.attrib["body1"]), body_id(edge.attrib["body2"])))
+        for edge in root.findall("contact/exclude")
     }
 
 
-def geom_pairs(robot_geoms, env_geoms, body_of, names, excluded):
+def geom_pairs(
+    robot_geoms: list[int],
+    env_geoms: list[int],
+    body_of: Callable[[int], int],
+    names: dict[int, str],
+    excluded: set[frozenset[int]],
+) -> list[tuple[int, int, str]]:
     """The collision test list, as ``(geom1, geom2, kind)`` triples.
 
     ``body_of`` maps a geom index to its body index and ``names`` maps a body
@@ -62,7 +80,7 @@ def geom_pairs(robot_geoms, env_geoms, body_of, names, excluded):
     return pairs
 
 
-def joint_limit_violation(q, lower, upper, margin):
+def joint_limit_violation(q: FloatArray, lower: FloatArray, upper: FloatArray, margin: float) -> str | None:
     """``'joint_limit'`` when ``q`` is inside the configured safety margin.
 
     The margin matters because the servo overshoots slightly; a limit check that
@@ -81,7 +99,7 @@ class Checker:
     ``set_q``/``mj_step`` and the next query must see that state.
     """
 
-    def __init__(self, model, data, pairs, margin_m):
+    def __init__(self, model: MjModel, data: MjData, pairs: list[tuple[int, int, str]], margin_m: float) -> None:
         self.model = model
         self.data = data
         self.pairs = pairs
@@ -89,7 +107,7 @@ class Checker:
         self._first = np.array([p[0] for p in pairs], dtype=int)
         self._second = np.array([p[1] for p in pairs], dtype=int)
 
-    def violation(self):
+    def violation(self) -> str | None:
         """``'kind:geom1:geom2'`` for the first offending pair, else None.
 
         Bounding-sphere separation is checked first so the exact distance query

@@ -1,7 +1,10 @@
 """Execute a planned capture and persist frames with robot pose metadata."""
 
+from __future__ import annotations
+
 import json
 from functools import partial
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -11,8 +14,29 @@ from viewpoint.planning.config import validate_config
 from viewpoint.robot.controller import execute_connected
 from viewpoint.robot.workcell import Rectification, stream_signature
 
+if TYPE_CHECKING:
+    from collections import Counter
+    from collections.abc import Callable
+    from pathlib import Path
+    from threading import Event
 
-def collect(robot, serial, output, scene, raw_config, points, counts, publish, cancel):
+    from viewpoint.core.types import Record
+    from viewpoint.planning.planner import MotionPoint
+    from viewpoint.robot.controller import MotionArrival, RoboFlow
+    from viewpoint.robot.workcell import Scene
+
+
+def collect(
+    robot: RoboFlow,
+    serial: str | None,
+    output: Path,
+    scene: Scene,
+    raw_config: Record,
+    points: list[MotionPoint],
+    counts: Counter[int],
+    publish: Callable[[str, object], None],
+    cancel: Event,
+) -> list[MotionArrival]:
     cfg = validate_config(raw_config)
     if output.exists():
         raise FileExistsError(f"Capture output already exists: {output}")
@@ -48,7 +72,7 @@ def collect(robot, serial, output, scene, raw_config, points, counts, publish, c
         }
         (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
 
-        def capture(arrival):
+        def capture(arrival: MotionArrival) -> None:
             metadata, images, _ = camera.capture()
             if stream_signature(metadata) != signature:
                 raise RuntimeError("RealSense stream changed during acquisition")

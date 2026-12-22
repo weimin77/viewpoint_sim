@@ -1,15 +1,21 @@
 """Command-line entry points for the MuJoCo simulation."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from viewpoint.simulation.config import load_config
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
-def main(argv=None):
+
+def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="MuJoCo + myCobot Pro 630 constrained viewpoint simulation")
     sub = p.add_subparsers(dest="command", required=True)
     desktop = sub.add_parser("gui", help="Open the simulation desktop and camera preview")
@@ -38,13 +44,13 @@ def main(argv=None):
         default=400,
         help="set_angles speed used by the one-click serial acquisition (default 400)",
     )
-    run = sub.add_parser("run", help="Generate and capture new views")
-    run.add_argument("--config")
-    run.add_argument("--output", default="outputs/my_run")
-    mode = run.add_mutually_exclusive_group()
+    run_parser = sub.add_parser("run", help="Generate and capture new views")
+    run_parser.add_argument("--config")
+    run_parser.add_argument("--output", default="outputs/my_run")
+    mode = run_parser.add_mutually_exclusive_group()
     mode.add_argument("--gui", action="store_true")
     mode.add_argument("--headless", action="store_true")
-    run.add_argument(
+    run_parser.add_argument(
         "--speed",
         type=float,
         default=4.0,
@@ -147,7 +153,7 @@ def main(argv=None):
             if a.command == "view":
                 import mujoco
 
-                while world.viewer.is_running():
+                while world.viewer is not None and world.viewer.is_running():
                     tic = time.monotonic()
                     mujoco.mj_step(world.model, world.data)
                     world.viewer.sync()

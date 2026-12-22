@@ -35,7 +35,16 @@ The reasons are then de-duplicated and ordered by ``FAILURE_PRIORITY`` rather
 than alphabetically, so "which reason do we report" is stable across runs.
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import numpy as np
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
+    from viewpoint.core.types import DepthArray, Record
 
 FOOD_FAILURE_PRIORITY = {
     "occlusion": 0,
@@ -45,7 +54,7 @@ FOOD_FAILURE_PRIORITY = {
 }
 
 
-def depth_valid_mask(z, body, cfg):
+def depth_valid_mask(z: NDArray[np.float32], body: NDArray[np.int32], cfg: Record) -> NDArray[np.bool_]:
     """Pixels whose depth reading is usable.
 
     A pixel is valid when it hits a body at all and its optical Z falls inside
@@ -53,15 +62,15 @@ def depth_valid_mask(z, body, cfg):
     is in range, because a background depth is not a measurement of the scene.
     """
     lo, hi = cfg["camera"]["depth_range_m"]
-    return (z >= lo) & (z <= hi) & (body >= 0)
+    return np.asarray((z >= lo) & (z <= hi) & (body >= 0), dtype=np.bool_)
 
 
-def depth_to_millimetres(z, valid):
+def depth_to_millimetres(z: NDArray[np.float32], valid: NDArray[np.bool_]) -> DepthArray:
     """uint16 millimetres, with 0 reserved for "no valid reading"."""
     return np.where(valid, np.rint(z * 1000), 0).astype(np.uint16)
 
 
-def instance_labels(body, food_ids):
+def instance_labels(body: NDArray[np.int32], food_ids: list[int]) -> NDArray[np.uint16]:
     """uint16 label image: 0 for background, 1..N in ``food_ids`` order.
 
     The enumeration order is the contract with ``instance.png``: instance 1 is
@@ -74,11 +83,13 @@ def instance_labels(body, food_ids):
     return labels
 
 
-def food_metric(instance, name, mask, reference, valid):
+def food_metric(
+    instance: int, name: str, mask: NDArray[np.bool_], reference: NDArray[np.bool_], valid: NDArray[np.bool_]
+) -> Record:
     """Per-food metrics dict, with the keys and order metadata.json expects."""
     nref, count = int(reference.sum()), int(mask.sum())
     ys, xs = np.nonzero(mask)
-    bbox = [int(xs.min()), int(ys.min()), int(xs.max() + 1), int(ys.max() + 1)] if count else [0, 0, 0, 0]
+    bbox = [int(np.min(xs)), int(np.min(ys)), int(np.max(xs) + 1), int(np.max(ys) + 1)] if count else [0, 0, 0, 0]
     side = min(bbox[2] - bbox[0], bbox[3] - bbox[1])
     return dict(
         instance_id=instance,
@@ -92,7 +103,7 @@ def food_metric(instance, name, mask, reference, valid):
     )
 
 
-def food_failures(metric, mask, cfg):
+def food_failures(metric: Record, mask: NDArray[np.bool_], cfg: Record) -> list[str]:
     """Reason strings for one food, in no particular order (sorted later)."""
     qc = cfg["quality"]
     reasons = []
@@ -107,7 +118,14 @@ def food_failures(metric, mask, cfg):
     return reasons
 
 
-def assess(z, body, reference, food_ids, names, cfg):
+def assess(
+    z: NDArray[np.float32],
+    body: NDArray[np.int32],
+    reference: list[NDArray[np.bool_]],
+    food_ids: list[int],
+    names: dict[int, str],
+    cfg: Record,
+) -> Record:
     """Score one rendered capture and produce the exported label/depth images.
 
     ``names`` maps body id to a human-readable name (``World.names``); it is only
@@ -126,5 +144,5 @@ def assess(z, body, reference, food_ids, names, cfg):
         "depth_mm": depth_to_millimetres(z, valid),
         "metrics": metrics,
         # Deduplicate across foods, then order deterministically.
-        "failures": sorted(set(reasons), key=FOOD_FAILURE_PRIORITY.get),
+        "failures": sorted(set(reasons), key=FOOD_FAILURE_PRIORITY.__getitem__),
     }

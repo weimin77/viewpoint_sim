@@ -4,26 +4,37 @@ URDF joint origins/axes/limits and visual transforms are copied unchanged.
 Dynamics inertias and servo gains are explicitly example parameters.
 """
 
+from __future__ import annotations
+
 import xml.etree.ElementTree as E
+from typing import TYPE_CHECKING
 
 import numpy as np
 from defusedxml.ElementTree import parse
 from scipy.spatial.transform import Rotation
 
 from viewpoint.simulation.config import ROOT, mount_transform
+from viewpoint.simulation.kinematics import required
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+    from pathlib import Path
+    from xml.etree.ElementTree import Element
+
+    from viewpoint.core.types import FloatArray, Record
 
 
-def numbers(values):
+def numbers(values: Iterable[float]) -> str:
     return " ".join(format(float(x), ".12g") for x in values)
 
 
-def quat(R):
+def quat(R: FloatArray) -> str:
     x, y, z, w = Rotation.from_matrix(R).as_quat()
     return numbers([w, x, y, z])
 
 
-def origin(element):
-    o = element.find("origin")
+def origin(element: Element | None) -> tuple[FloatArray, FloatArray]:
+    o = element.find("origin") if element is not None else None
     if o is None:
         return np.zeros(3), np.eye(3)
     xyz = np.fromstring(o.get("xyz", "0 0 0"), sep=" ")
@@ -31,7 +42,7 @@ def origin(element):
     return xyz, Rotation.from_euler("xyz", rpy).as_matrix()
 
 
-def build_model_xml(cfg, meshdir=None):
+def build_model_xml(cfg: Record, meshdir: str | Path | None = None) -> str:
     robot_dir = ROOT / "assets/mycobot_pro_630"
     urdf = parse(ROOT / cfg["robot"]["urdf"]).getroot()
     root = E.Element("mujoco", model="myCobot_Pro_630_viewpoint_workcell")
@@ -71,9 +82,9 @@ def build_model_xml(cfg, meshdir=None):
     E.SubElement(world, "light", pos="-.1 -.5 1.7", dir=".2 .3 -1", diffuse=".85 .85 .85", castshadow="true")
     E.SubElement(world, "light", pos=".6 .25 .45", dir="-.3 -.2 -.8", diffuse=".35 .35 .30", castshadow="false")
     table = cfg["scene"]["table"]
-    body = E.SubElement(world, "body", name="table", pos=numbers(table["position_B_m"]))
+    table_body = E.SubElement(world, "body", name="table", pos=numbers(table["position_B_m"]))
     E.SubElement(
-        body,
+        table_body,
         "geom",
         name="env_table",
         type="box",
@@ -82,7 +93,9 @@ def build_model_xml(cfg, meshdir=None):
         group="0",
     )
 
-    def box(name, pos, size, color, food=False):
+    def box(
+        name: str, pos: Iterable[float], size: list[float] | FloatArray, color: Iterable[float], food: bool = False
+    ) -> Element:
         body = E.SubElement(world, "body", name=name, pos=numbers(pos))
         E.SubElement(
             body,
@@ -111,7 +124,7 @@ def build_model_xml(cfg, meshdir=None):
         z = oven["rack_z_B_m"]
         r = oven["rack_rod_radius_m"]
 
-        def rod(name, a, b):
+        def rod(name: str, a: Sequence[float], b: Sequence[float]) -> None:
             E.SubElement(
                 rack,
                 "geom",
@@ -162,8 +175,10 @@ def build_model_xml(cfg, meshdir=None):
                 group="2",
             )
     base = E.SubElement(world, "body", name="base", pos=numbers(cfg["robot"]["base_position_B_m"]))
-    links = {e.get("name"): e for e in urdf.findall("link")}
-    by_parent = {j.find("parent").get("link"): j for j in urdf.findall("joint")}
+    if urdf is None:
+        raise ValueError("Empty URDF")
+    links = {e.attrib["name"]: e for e in urdf.findall("link")}
+    by_parent = {required(j, "parent").attrib["link"]: j for j in urdf.findall("joint")}
     colors = {
         0: [0.25, 0.28, 0.32, 1],
         1: [0.70, 0.73, 0.76, 1],
@@ -179,15 +194,15 @@ def build_model_xml(cfg, meshdir=None):
             joint = by_parent["base" if index == 1 else f"link{index - 1}"]
             pos, R = origin(joint)
             base = E.SubElement(base, "body", name=name, pos=numbers(pos), quat=quat(R), gravcomp="1")
-            lim = joint.find("limit")
-            axis = np.fromstring(joint.find("axis").get("xyz"), sep=" ")
+            lim = required(joint, "limit")
+            axis = np.fromstring(required(joint, "axis").attrib["xyz"], sep=" ")
             E.SubElement(
                 base,
                 "joint",
-                name=joint.get("name"),
+                name=joint.attrib["name"],
                 type="hinge",
                 axis=numbers(axis),
-                range=lim.get("lower") + " " + lim.get("upper"),
+                range=lim.attrib["lower"] + " " + lim.attrib["upper"],
             )
             E.SubElement(base, "inertial", pos="0 0 0", mass=str(mass[index - 1]), diaginertia=".008 .008 .008")
         pos, R = origin(links[name].find("visual"))
@@ -229,10 +244,10 @@ def build_model_xml(cfg, meshdir=None):
     # illustrative dimensions.
     face_x = float(cam["flange_offset_m"])
     wrist_x = float(cam["wrist_face_offset_m"])
-    terminal = np.asarray(cam["terminal_flange_size_m"], dtype=float)  # width_y, height_z
-    official_boss = np.asarray(cam["official_adapter_boss_size_m"], dtype=float)
+    terminal = np.asarray(cam["terminal_flange_size_m"], dtype=np.float64)  # width_y, height_z
+    official_boss = np.asarray(cam["official_adapter_boss_size_m"], dtype=np.float64)
     plate_depth = float(cam["adapter_depth_m"])
-    body = np.asarray(cam["body_size_m"], dtype=float)
+    body = np.asarray(cam["body_size_m"], dtype=np.float64)
     ring_front = wrist_x + float(cam["terminal_flange_depth_m"])
     official_front = ring_front + float(cam["official_adapter_depth_m"])
     boss_front = official_front - 0.0037
@@ -379,34 +394,38 @@ def build_model_xml(cfg, meshdir=None):
         name="wrist_camera",
         pos=numbers(mount_position),
         quat=quat(mount_rotation @ optical_to_gl),
-        **camera_attrs,
+        attrib=camera_attrs,
     )
     pose = E.SubElement(world, "body", name="render_pose", mocap="true", pos="0 0 1")
-    E.SubElement(pose, "camera", name="render_camera", **camera_attrs)
+    E.SubElement(pose, "camera", name="render_camera", attrib=camera_attrs)
     contact = E.SubElement(root, "contact")
     srdf = parse(ROOT / cfg["robot"]["srdf"]).getroot()
-    allowed = set()
+    if srdf is None:
+        raise ValueError("Empty SRDF")
+    allowed: set[tuple[str, ...]] = set()
     for e in srdf.findall("disable_collisions"):
-        a, b = e.get("link1"), e.get("link2")
-        if a in links and b in links:
-            allowed.add(tuple(sorted((a, b))))
+        a, other = e.attrib["link1"], e.attrib["link2"]
+        if a in links and other in links:
+            allowed.add(tuple(sorted((a, other))))
     # The camera is bolted to link6. link5 and link6 convex hulls include the
     # 60 mm flange plate, so any accessory sitting on the flange overlaps them by
     # construction. Those pairs are excluded from self-collision; camera versus
     # environment checks stay active.
     allowed.update(tuple(sorted(pair)) for pair in [("link6", "camera_housing"), ("link5", "camera_housing")])
-    for a, b in sorted(allowed):
-        E.SubElement(contact, "exclude", body1=a, body2=b)
+    for a, other in sorted(allowed):
+        E.SubElement(contact, "exclude", body1=a, body2=other)
     actuator = E.SubElement(root, "actuator")
-    for j in urdf.findall("joint"):
+    for actuator_joint in urdf.findall("joint"):
         E.SubElement(
             actuator,
             "position",
-            name="servo_" + j.get("name"),
-            joint=j.get("name"),
+            name="servo_" + actuator_joint.attrib["name"],
+            joint=actuator_joint.attrib["name"],
             kp="1000",
             kv="65",
-            ctrlrange=j.find("limit").get("lower") + " " + j.find("limit").get("upper"),
+            ctrlrange=required(actuator_joint, "limit").attrib["lower"]
+            + " "
+            + required(actuator_joint, "limit").attrib["upper"],
         )
     E.indent(root)
     return E.tostring(root, encoding="unicode")

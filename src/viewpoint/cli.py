@@ -1,10 +1,16 @@
 """Run one Viewpoint command without importing unrelated backends."""
 
+from __future__ import annotations
+
 import argparse
 import sys
 from importlib import import_module
+from typing import TYPE_CHECKING
 
 from . import __version__
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _COMMANDS = {
     "plan": ("planning.cli", "Generate candidate views offline using ideal arrivals"),
@@ -25,7 +31,7 @@ _COMMANDS = {
 }
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int | None:
     args = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(prog="viewpoint", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
@@ -40,10 +46,11 @@ def main(argv=None):
         rest.insert(0, "run" if command == "simulate" else command)
     try:
         run = import_module(f"viewpoint.{module}").main
-        return run() if command == "workstation" else run(rest)
+        status: int | None = run() if command == "workstation" else run(rest)
+        return status
     except ModuleNotFoundError as exc:
         extra = {"mujoco": "sim", "PIL": "sim", "cv2": "vision", "pymycobot": "robot", "pyrealsense2": "camera"}.get(
-            exc.name
+            exc.name or ""
         )
         if extra is None:
             raise

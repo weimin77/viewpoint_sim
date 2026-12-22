@@ -10,16 +10,24 @@ The runner shares the controller connection with the read-only telemetry loop so
 the controller still sees one client.
 """
 
+from __future__ import annotations
+
 import json
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic, sleep
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from viewpoint.simulation.config import ROOT
 from viewpoint.simulation.kinematics import Kinematics
+
+if TYPE_CHECKING:
+    from viewpoint.core.types import FloatArray, Record
+    from viewpoint.robot.telemetry import RoboFlowTelemetry
+    from viewpoint.simulation.world import World
 
 logger = logging.getLogger(__name__)
 
@@ -33,19 +41,19 @@ class RealRunError(RuntimeError):
 class RealRunner:
     def __init__(
         self,
-        config,
-        telemetry,
-        ssh,
-        grab_script,
-        output_root="outputs",
+        config: Record,
+        telemetry: RoboFlowTelemetry,
+        ssh: str,
+        grab_script: str,
+        output_root: str | Path = "outputs",
         *,
-        speed=400,
-        tolerance_deg=0.1,
-        hold_s=0.5,
-        settle_timeout_s=20.0,
-        margin_deg=8.0,
-        poll_s=0.2,
-    ):
+        speed: int = 400,
+        tolerance_deg: float = 0.1,
+        hold_s: float = 0.5,
+        settle_timeout_s: float = 20.0,
+        margin_deg: float = 8.0,
+        poll_s: float = 0.2,
+    ) -> None:
         self.config = config
         self.source = telemetry
         self.ssh = ssh
@@ -54,13 +62,13 @@ class RealRunner:
         self.speed, self.tolerance = speed, tolerance_deg
         self.hold, self.timeout = hold_s, settle_timeout_s
         self.margin_deg, self.poll = margin_deg, poll_s
-        self.signs = np.asarray(config["robot"]["joint_mapping"]["signs"], dtype=float)
-        self.offsets = np.asarray(config["robot"]["joint_mapping"]["offsets_deg"], dtype=float)
+        self.signs = np.asarray(config["robot"]["joint_mapping"]["signs"], dtype=np.float64)
+        self.offsets = np.asarray(config["robot"]["joint_mapping"]["offsets_deg"], dtype=np.float64)
         self.kin = Kinematics(
             ROOT / config["robot"]["urdf"], config["robot"]["flange_link"], config["robot"]["base_position_B_m"]
         )
         self.lower, self.upper = np.degrees(self.kin.lower), np.degrees(self.kin.upper)
-        self.state = {
+        self.state: Record = {
             "busy": False,
             "status": "idle",
             "message": "Not started",
@@ -71,22 +79,22 @@ class RealRunner:
             "last_image": None,
             "folder": None,
         }
-        self._frame = None
-        self._start_q = None
-        self._folder = None
-        self._records = []
+        self._frame: bytes | None = None
+        self._start_q: FloatArray | None = None
+        self._folder: Path | None = None
+        self._records: list[Record] = []
 
-    def snapshot(self):
+    def snapshot(self) -> Record:
         return dict(self.state)
 
-    def image(self):
+    def image(self) -> bytes | None:
         return self._frame
 
-    def close(self):
+    def close(self) -> None:
         pass
 
     # -- lifecycle ---------------------------------------------------------
-    def begin(self, folder, total):
+    def begin(self, folder: str | Path, total: int) -> None:
         folder = Path(folder)
         self._folder = folder
         self._records = []
@@ -94,7 +102,7 @@ class RealRunner:
         sample = self.source.read()
         if not sample["enabled"] or sample["moving"]:
             raise RealRunError("Robot must be enabled and idle")
-        self._start_q = np.asarray(sample["joints_deg"], dtype=float)
+        self._start_q = np.asarray(sample["joints_deg"], dtype=np.float64)
         self.state.update(
             busy=True,
             status="running",
@@ -108,13 +116,13 @@ class RealRunner:
             message=f"0 stations, speed {self.speed}",
         )
 
-    def execute_view(self, record, world):
+    def execute_view(self, record: Record, world: World) -> Record:
         """Plan-then-execute hook: move to this view and grab a frame."""
         if self._start_q is None:
             raise RealRunError("RealRunner.begin was not called")
-        q_model = np.degrees(np.asarray(record["q_target_rad"], dtype=float))
+        q_model = np.degrees(np.asarray(record["q_target_rad"], dtype=np.float64))
         q_real = self._current_model_q()
-        target = np.asarray(record["T_BF_target"], dtype=float)
+        target = np.asarray(record["T_BF_target"], dtype=np.float64)
         best = None
         rng = np.random.default_rng(23)
         for q, _ in self.kin.solve(target, np.radians(q_real), rng, self.config["robot"]):
@@ -156,7 +164,7 @@ class RealRunner:
         )
         return entry
 
-    def finish(self):
+    def finish(self) -> None:
         if self._start_q is not None:
             self._station(self._start_q)
         if self._folder is not None:
@@ -177,12 +185,14 @@ class RealRunner:
         )
 
     # -- robot / camera ----------------------------------------------------
-    def _current_model_q(self):
+    def _current_model_q(self) -> FloatArray:
         sample = self.source.read()
-        return self.signs * np.asarray(sample["joints_deg"], dtype=float) + self.offsets
+        return np.asarray(
+            self.signs * np.asarray(sample["joints_deg"], dtype=np.float64) + self.offsets, dtype=np.float64
+        )
 
-    def _station(self, target):
-        target = np.asarray(target, dtype=float)
+    def _station(self, target: FloatArray) -> Record:
+        target = np.asarray(target, dtype=np.float64)
         margin = np.minimum(target - self.lower, self.upper - target)
         if margin.min() < self.margin_deg:
             raise RealRunError(f"{target.round(1).tolist()} leaves {margin.min():.1f} deg of margin")
@@ -212,7 +222,7 @@ class RealRunner:
         self.source.command("task_stop()")
         raise RealRunError(f"Station {target.round(1).tolist()} not confirmed in {self.timeout:.0f} s")
 
-    def _capture(self, tag):
+    def _capture(self, tag: str) -> Path:
         from viewpoint.acquisition.real_capture import RemoteCapture
 
         self._real_dir.mkdir(parents=True, exist_ok=True)

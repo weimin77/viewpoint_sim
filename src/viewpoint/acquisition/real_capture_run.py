@@ -8,10 +8,13 @@ the arm through the guarded L1 path and grabs one real frame per view.
     python -m viewpoint.acquisition.real_capture_run --views outputs/calib_bind_check --execute
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -21,13 +24,16 @@ from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import load_config
 from viewpoint.simulation.kinematics import Kinematics
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
 ROOT = Path.cwd()
 
 REMOTE_SCRIPT = "/home/pi/realsense_ws/src/pi_grab_color.py"
 REMOTE_DIR = "~/realsense_ws/data/handeye_fk"
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--views", required=True, help="Completed simulation result directory")
     parser.add_argument("--host", default="10.12.94.245")
@@ -45,8 +51,8 @@ def main(argv=None):
         parser.error("speed below 100 crawls; use >= 100")
 
     cfg = load_config()
-    signs = np.asarray(cfg["robot"]["joint_mapping"]["signs"], dtype=float)
-    offsets = np.asarray(cfg["robot"]["joint_mapping"]["offsets_deg"], dtype=float)
+    signs = np.asarray(cfg["robot"]["joint_mapping"]["signs"], dtype=np.float64)
+    offsets = np.asarray(cfg["robot"]["joint_mapping"]["offsets_deg"], dtype=np.float64)
     kin = Kinematics(
         PACKAGE_ROOT / cfg["robot"]["urdf"], cfg["robot"]["flange_link"], cfg["robot"]["base_position_B_m"]
     )
@@ -63,7 +69,7 @@ def main(argv=None):
     print(f"{len(views)} view(s) from {views_file}")
     previous = None
     for view in views:
-        q_model = np.degrees(np.array(view["q_target_rad"], dtype=float))
+        q_model = np.degrees(np.array(view["q_target_rad"], dtype=np.float64))
         q_ctrl = (q_model - offsets) / signs
         margin = np.minimum(q_ctrl - lower, upper - q_ctrl).min()
         step = "—" if previous is None else f"{np.max(np.abs(q_ctrl - previous)):.1f}"
@@ -78,9 +84,9 @@ def main(argv=None):
     link.connect()
     records = []
     try:
-        start = np.array(link.exchange("get_angles"), dtype=float)
+        start = np.array(link.exchange("get_angles"), dtype=np.float64)
         for view in views:
-            q_model = np.degrees(np.array(view["q_target_rad"], dtype=float))
+            q_model = np.degrees(np.array(view["q_target_rad"], dtype=np.float64))
             q_ctrl = (q_model - offsets) / signs
             print(f"{view['id']}: moving", flush=True)
             ack = command_station(
@@ -93,7 +99,7 @@ def main(argv=None):
                 tolerance_deg=args.settle_deg,
                 timeout_s=args.timeout,
             )
-            tcp = np.array(link.exchange("get_coords"), dtype=float)
+            tcp = np.array(link.exchange("get_coords"), dtype=np.float64)
             tag = view["id"]
             print(
                 f"STATION COMPLETE {tag}: error {ack['error_deg']:.3f} deg after {ack['samples']} samples", flush=True

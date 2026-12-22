@@ -15,8 +15,17 @@ Everything degrades quietly. If Tk is missing or there is no display, ``Controls
 reports ``ok == False`` and replay falls back to ``--speed``.
 """
 
+from __future__ import annotations
+
 import contextlib
 import time
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import tkinter as tk
+    from collections.abc import Callable
+    from tkinter import Button
+    from types import ModuleType
 
 FRAME_DT = 0.025  # ~40 fps, the preview's wall-clock frame budget
 MIN_SPEED = 0.25
@@ -49,7 +58,7 @@ class Playback:
     Kept free of Tk so the loop logic can be exercised without a display.
     """
 
-    def __init__(self, speed=4.0, *, on_poll=None):
+    def __init__(self, speed: float = 4.0, *, on_poll: Callable[[], None] | None = None) -> None:
         self.speed = self._clamp(speed)
         self.paused = False
         self.reset = False
@@ -58,28 +67,28 @@ class Playback:
         self.view = ""
         self.index = 0
         self.total = 0
-        self.ui = None  # set to a Controls instance once one exists
+        self.ui: Controls | None = None  # set to a Controls instance once one exists
         # Set by the replay loop to "is the 3D window still open?". Without it a
         # pause would outlive the viewer it belongs to and block forever.
-        self.stop_check = None
+        self.stop_check: Callable[[], bool] | None = None
         self.on_poll = on_poll
 
     @staticmethod
-    def _clamp(value):
+    def _clamp(value: float) -> float:
         return min(MAX_SPEED, max(MIN_SPEED, float(value)))
 
     # -- read by the loop -------------------------------------------------
-    def get_speed(self):
+    def get_speed(self) -> float:
         return self._clamp(self.speed)
 
-    def pump(self):
+    def pump(self) -> None:
         """Refresh the control window without blocking the loop."""
         if self.ui is not None:
             self.ui.poll()
         if self.on_poll is not None:
             self.on_poll()
 
-    def step(self):
+    def step(self) -> None:
         """Frame hook: honour quit, restart and pause, in that order.
 
         Called once per drawn frame from the execution loop, which is why it
@@ -98,7 +107,7 @@ class Playback:
             if self.reset:
                 raise Restart()
 
-    def wait_while_paused(self):
+    def wait_while_paused(self) -> None:
         """Block the loop while paused, still responding to reset/quit/close.
 
         The viewer can go away while we are parked here - the user closes the 3D
@@ -113,7 +122,7 @@ class Playback:
             self.pump()
             time.sleep(0.02)
 
-    def take_reset(self):
+    def take_reset(self) -> bool:
         if not self.reset:
             return False
         self.reset = False
@@ -121,17 +130,17 @@ class Playback:
         return True
 
     # -- written by the loop ----------------------------------------------
-    def start(self, total):
+    def start(self, total: int) -> None:
         self.finished = False
         self.total = total
         self.index = 0
         self.view = ""
 
-    def at_view(self, index, view_id):
+    def at_view(self, index: int, view_id: str) -> None:
         self.index = index
         self.view = view_id
 
-    def finish(self):
+    def finish(self) -> None:
         self.finished = True
 
 
@@ -142,11 +151,11 @@ class Controls:
     why, so the caller can print it instead of failing silently.
     """
 
-    def __init__(self, state, title=None):
+    def __init__(self, state: Playback, title: str | None = None) -> None:
         self.state = state
         self.root = None
         self.error = None
-        self._labels = {}
+        self._labels: dict[str, tk.Label] = {}
         try:
             import tkinter as tk
         except Exception as error:  # pragma: no cover
@@ -169,7 +178,7 @@ class Controls:
         state.ui = self
 
     # -- construction ------------------------------------------------------
-    def _build(self, tk, root, title):
+    def _build(self, tk: ModuleType, root: tk.Tk, title: str) -> None:
         root.title(title)
         root.configure(bg=BACKDROP)
         root.resizable(False, False)
@@ -239,8 +248,8 @@ class Controls:
 
         self._refresh()
 
-    def _button(self, tk, parent, text, command):
-        return tk.Button(
+    def _button(self, tk: ModuleType, parent: tk.Misc, text: str, command: Callable[[], None]) -> tk.Button:
+        widget: Button = tk.Button(
             parent,
             text=text,
             command=command,
@@ -256,30 +265,31 @@ class Controls:
             font=("TkDefaultFont", 9),
         )
 
-    # -- callbacks ---------------------------------------------------------
-    def _on_speed(self, value):
+        return widget
+
+    def _on_speed(self, value: str) -> None:
         with contextlib.suppress(TypeError, ValueError):
             self.state.speed = float(value)
         self._refresh()
 
-    def _reset(self):
+    def _reset(self) -> None:
         self.state.reset = True
         self.state.paused = False
         self._refresh()
 
-    def _toggle(self):
+    def _toggle(self) -> None:
         self.state.paused = not self.state.paused
         self._refresh()
 
-    def _quit(self):
+    def _quit(self) -> None:
         self.state.quit = True
 
     # -- pumping -----------------------------------------------------------
     @property
-    def ok(self):
+    def ok(self) -> bool:
         return self.root is not None
 
-    def poll(self):
+    def poll(self) -> None:
         """Process pending Tk events. Never blocks, never raises."""
         if self.root is None:
             return
@@ -293,11 +303,11 @@ class Controls:
             if self.state.ui is self:
                 self.state.ui = None
 
-    def step(self):
+    def step(self) -> None:
         """Compatibility shim: prefer ``Playback.step``, which is a no-op here."""
         self.poll()
 
-    def _refresh(self):
+    def _refresh(self) -> None:
         if self.root is None:
             return
         speed = self.state.get_speed()
@@ -311,7 +321,7 @@ class Controls:
         self._labels["view"].configure(text=view)
         self._pause_button.configure(text="Resume (Space)" if self.state.paused else "Pause (Space)")
 
-    def close(self):
+    def close(self) -> None:
         if self.root is None:
             if self.state.ui is self:
                 self.state.ui = None

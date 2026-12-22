@@ -4,6 +4,8 @@ The measurement artefacts live under outputs/real_scene_clean and
 outputs/real_scene_models; see docs/real-workcell.md.
 """
 
+from __future__ import annotations
+
 import json
 from pathlib import Path
 
@@ -13,7 +15,7 @@ OBJECTS = ROOT / "outputs" / "real_scene_models" / "objects.json"
 OUT = ROOT / "configs" / "real_board.json"
 
 
-def main():
+def main() -> int:
     cfg = json.loads((Path(__file__).resolve().parents[1] / "configs" / "default.json").read_text(encoding="utf-8"))
     board = json.loads(BOARD.read_text(encoding="utf-8"))
     objects = json.loads(OBJECTS.read_text(encoding="utf-8"))["objects"]

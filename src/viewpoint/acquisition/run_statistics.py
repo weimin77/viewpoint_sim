@@ -22,7 +22,16 @@ selection (the planner still takes the first N that pass), it only tells a human
 which of the accepted views framed the tray best.
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from viewpoint.planning.diversity import min_pairwise_angle_deg
+
+if TYPE_CHECKING:
+    from collections import Counter
+
+    from viewpoint.core.types import FloatArray, Record
 
 SIMULATION_LIMITS = [
     "Example inertias/servo gains, not calibrated hardware dynamics",
@@ -32,7 +41,7 @@ SIMULATION_LIMITS = [
 ]
 
 
-def height_row(height, accepted, target, attempts, failures):
+def height_row(height: float, accepted: int, target: int, attempts: int, failures: Counter[str]) -> Record:
     """One row of ``summary["heights"]``.
 
     ``failures`` is a Counter keyed by rejection reason. ``complete`` is false
@@ -50,7 +59,7 @@ def height_row(height, accepted, target, attempts, failures):
     )
 
 
-def view_ids_ranked_by_ratio(cfg, accepted):
+def view_ids_ranked_by_ratio(cfg: Record, accepted: list[Record]) -> dict[str, list[str]]:
     """Per height, the accepted view ids sorted by raw tray ratio (descending).
 
     Advisory only - see the module docstring. Kept for the report and for anyone
@@ -65,7 +74,14 @@ def view_ids_ranked_by_ratio(cfg, accepted):
     return ranked
 
 
-def build_summary(cfg, heights, accepted, all_axes, elapsed_seconds, created_utc):
+def build_summary(
+    cfg: Record,
+    heights: list[Record],
+    accepted: list[Record],
+    all_axes: list[FloatArray],
+    elapsed_seconds: float,
+    created_utc: str,
+) -> Record:
     """Assemble the complete summary dict written to summary.json.
 
     ``created_utc`` is passed in rather than read here so the function stays

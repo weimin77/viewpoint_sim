@@ -10,6 +10,8 @@ Each prism is centred on the origin with its thickness along +X (the link6 tool
 axis), so it can be placed with a plain ``pos`` in the model.
 """
 
+from __future__ import annotations
+
 import math
 from pathlib import Path
 
@@ -18,7 +20,7 @@ OUT = ROOT / "assets" / "mycobot_pro_630"
 ARC_STEPS = 8
 
 
-def rounded_outline(width, height, radius):
+def rounded_outline(width: float, height: float, radius: float) -> list[tuple[float, float]]:
     """Counter-clockwise (y, z) outline of a rounded rectangle."""
     radius = min(radius, width / 2.0, height / 2.0)
     half_w, half_h = width / 2.0 - radius, height / 2.0 - radius
@@ -31,7 +33,7 @@ def rounded_outline(width, height, radius):
     return points
 
 
-def write_prism(path, width, height, thickness, radius, name):
+def write_prism(path: Path, width: float, height: float, thickness: float, radius: float, name: str) -> None:
     """Write a rounded prism; inputs are millimetres, vertices are metres."""
     outline = rounded_outline(width, height, radius)
     count = len(outline)
@@ -44,7 +46,7 @@ def write_prism(path, width, height, thickness, radius, name):
     lines.append(f"v {x1:.6f} 0.000000 0.000000")
     lines.append(f"v {x0:.6f} 0.000000 0.000000")
     front_center, back_center = 2 * count, 2 * count + 1
-    faces = []
+    faces: list[tuple[int, ...]] = []
     for index in range(count):
         nxt = (index + 1) % count
         # front face (normal +x) and back face (normal -x)
@@ -58,7 +60,7 @@ def write_prism(path, width, height, thickness, radius, name):
     print(f"wrote {path} ({len(outline)} outline points)")
 
 
-def main():
+def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     write_prism(OUT / "camera_plate.obj", 72.0, 66.0, 3.0, 14.0, "printed adapter plate")
     write_prism(OUT / "official_adapter.obj", 74.0, 70.0, 9.0, 12.0, "official wrist adapter")

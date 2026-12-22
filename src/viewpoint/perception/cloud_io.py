@@ -1,10 +1,21 @@
 """Read XYZ and optional RGB from PCD and PLY point-cloud files."""
 
+from __future__ import annotations
+
 import struct
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import Any, BinaryIO
+
+    from numpy.typing import NDArray
+
+    from viewpoint.core.types import FloatArray, ImageArray
 
 PLY_TYPES = {
     "char": "i1",
@@ -27,14 +38,14 @@ PLY_TYPES = {
 RGB_FRAME = "RGB optical frame, millimeters"
 
 
-def _tokens(stream):
+def _tokens(stream: BinaryIO) -> list[str]:
     line = stream.readline(65537)
     if not line or len(line) > 65536:
         raise ValueError("Incomplete or malformed point-cloud header")
     return line.decode("ascii").split()
 
 
-def _read_ascii(stream, names, counts, count):
+def _read_ascii(stream: BinaryIO, names: list[str], counts: list[int], count: int) -> dict[str, NDArray[Any]]:
     columns = np.loadtxt(stream, dtype=float, max_rows=count, ndmin=2)
     if columns.shape != (count, sum(counts)):
         raise ValueError("ASCII data does not match the declared point layout")
@@ -45,10 +56,10 @@ def _read_ascii(stream, names, counts, count):
     }
 
 
-def _ply(stream, size, *, allow_camera_frame):
+def _ply(stream: BinaryIO, size: int, *, allow_camera_frame: bool) -> dict[str, NDArray[Any]]:
     if _tokens(stream) != ["ply"]:
         raise ValueError("Expected a PLY header")
-    elements = []
+    elements: list[tuple[str, int, list[list[str]]]] = []
     layout = None
     while True:
         row = _tokens(stream)
@@ -64,8 +75,8 @@ def _ply(stream, size, *, allow_camera_frame):
             if version != "1.0":
                 raise ValueError("Expected PLY version 1.0")
         if key == "element":
-            name, count = values
-            elements.append((name, int(count), []))
+            name, count_text = values
+            elements.append((name, int(count_text), []))
         elif key == "property":
             elements[-1][2].append(values)
     if layout not in ("ascii", "binary_little_endian", "binary_big_endian"):
@@ -86,8 +97,8 @@ def _ply(stream, size, *, allow_camera_frame):
         fields = [field for _, field in properties]
         dtype = np.dtype([(field, endian + PLY_TYPES[kind]) for kind, field in properties])
         if layout == "ascii":
-            data = _read_ascii(stream, fields, [1] * len(fields), count)
-            return {field: data[field].astype(dtype[field]) for field in fields}
+            ascii_fields = _read_ascii(stream, fields, [1] * len(fields), count)
+            return {field: ascii_fields[field].astype(dtype[field]) for field in fields}
         if stream.tell() + dtype.itemsize * count > size:
             raise ValueError("Truncated PLY binary data")
         if name == "vertex":
@@ -97,7 +108,7 @@ def _ply(stream, size, *, allow_camera_frame):
     raise ValueError("PLY has no vertices")
 
 
-def _lzf(data, expected):
+def _lzf(data: bytes, expected: int) -> bytearray:
     output = bytearray()
     index = 0
     while index < len(data):
@@ -130,7 +141,7 @@ def _lzf(data, expected):
     return output
 
 
-def _pcd(stream, size):
+def _pcd(stream: BinaryIO, size: int) -> dict[str, NDArray[Any]]:
     header = {}
     while "DATA" not in header:
         row = _tokens(stream)
@@ -176,19 +187,23 @@ def _pcd(stream, size):
     compressed, uncompressed = struct.unpack("<II", stream.read(8))
     if uncompressed != expected or compressed > size - stream.tell() or expected > compressed * 264:
         raise ValueError("Invalid compressed PCD sizes")
-    data = _lzf(stream.read(compressed), expected)
+    decoded = _lzf(stream.read(compressed), expected)
     result = {}
     offset = 0
     for name, scalar_type, width in zip(names, scalar, counts, strict=False):
-        field = np.frombuffer(data, dtype=scalar_type, count=count * width, offset=offset)
+        field = np.frombuffer(decoded, dtype=scalar_type, count=count * width, offset=offset)
         result[name] = field if width == 1 else field.reshape(count, width)
         offset += field.nbytes
     return result
 
 
-def read_cloud(path, units, *, allow_camera_frame=True):
+def read_cloud(path: str | Path, units: str, *, allow_camera_frame: bool = True) -> tuple[FloatArray, ImageArray]:
     path = Path(path)
-    reader = {".ply": partial(_ply, allow_camera_frame=allow_camera_frame), ".pcd": _pcd}.get(path.suffix.lower())
+    readers: dict[str, Callable[[BinaryIO, int], dict[str, NDArray[Any]]]] = {
+        ".ply": partial(_ply, allow_camera_frame=allow_camera_frame),
+        ".pcd": _pcd,
+    }
+    reader = readers.get(path.suffix.lower())
     if reader is None:
         raise ValueError("Select a .pcd or .ply point-cloud file")
     if units not in ("mm", "m"):
@@ -225,7 +240,7 @@ def read_cloud(path, units, *, allow_camera_frame=True):
     return xyz[valid], np.clip(colors, 0, 255).astype(np.uint8)
 
 
-def write_ply(path, xyz_mm, colors, *, camera_frame=False):
+def write_ply(path: str | Path, xyz_mm: FloatArray, colors: ImageArray, *, camera_frame: bool = False) -> None:
     """Export XYZ in millimeters, with one RGB color per vertex."""
     fields = [("x", "<f8"), ("y", "<f8"), ("z", "<f8"), ("red", "u1"), ("green", "u1"), ("blue", "u1")]
     records = np.empty(len(xyz_mm), dtype=np.dtype(fields))

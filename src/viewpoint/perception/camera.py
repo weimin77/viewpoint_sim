@@ -1,16 +1,30 @@
 """Capture a RealSense RGB-D pair at each settled robot pose."""
 
+from __future__ import annotations
+
 import json
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, time_ns
+from typing import TYPE_CHECKING
 
 import numpy as np
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from types import ModuleType
+    from typing import Any
 
-def resolve_serial(serial):
+    import pyrealsense2 as rs
+    from numpy.typing import NDArray
+
+    from viewpoint.core.types import ImageArray, Record
+    from viewpoint.robot.controller import MotionArrival
+
+
+def resolve_serial(serial: str | None) -> str:
     """Use the requested camera or auto-select the sole connected device."""
     if serial:
         return serial
@@ -26,7 +40,7 @@ def resolve_serial(serial):
     return devices[0]
 
 
-def _stream_metadata(frame):
+def _stream_metadata(frame: rs.frame) -> Record:
     video = frame.profile.as_video_stream_profile()
     intrinsics = video.get_intrinsics()
     return {
@@ -46,7 +60,7 @@ def _stream_metadata(frame):
     }
 
 
-def _fresh_frames(pipeline):
+def _fresh_frames(pipeline: rs.pipeline) -> tuple[rs.composite_frame, rs.frame, rs.depth_frame]:
     # Consume the pending frameset, then require both streams to advance.
     deadline = monotonic() + 5
     baseline = None
@@ -64,7 +78,7 @@ def _fresh_frames(pipeline):
 
 
 class RealSenseStream:
-    def __init__(self, sdk, pipeline, profile, serial):
+    def __init__(self, sdk: ModuleType, pipeline: rs.pipeline, profile: rs.pipeline_profile, serial: str) -> None:
         self.sdk = sdk
         self.pipeline = pipeline
         self.serial = serial
@@ -72,7 +86,9 @@ class RealSenseStream:
         self.align = sdk.align(sdk.stream.color)
         self.pointcloud = None
 
-    def capture(self, *, point_cloud=False):
+    def capture(
+        self, *, point_cloud: bool = False
+    ) -> tuple[Record, dict[str, NDArray[Any]], tuple[NDArray[Any], ImageArray] | None]:
         frames, rgb, depth = _fresh_frames(self.pipeline)
         received = time_ns()
         aligned = self.align.process(frames).get_depth_frame()
@@ -119,12 +135,13 @@ class RealSenseStream:
 
 
 @contextmanager
-def open_realsense(serial, *, rgb_size=None):
+def open_realsense(serial: str | None, *, rgb_size: tuple[int, int] | None = None) -> Iterator[RealSenseStream]:
     try:
         import pyrealsense2 as rs
     except ImportError as error:
         raise RuntimeError("Install the [camera] extra") from error
 
+    serial = resolve_serial(serial)
     pipeline, config = rs.pipeline(), rs.config()
     config.enable_device(serial)
     width, height = (0, 0) if rgb_size is None else rgb_size
@@ -139,7 +156,9 @@ def open_realsense(serial, *, rgb_size=None):
         pipeline.stop()
 
 
-def save_capture(output, arrival, camera_metadata, images):
+def save_capture(
+    output: Path, arrival: MotionArrival, camera_metadata: Record, images: dict[str, NDArray[Any]]
+) -> None:
     from PIL import Image
 
     with TemporaryDirectory(dir=output) as staging:
@@ -155,7 +174,7 @@ def save_capture(output, arrival, camera_metadata, images):
 
 
 @contextmanager
-def realsense_capture(serial: str, output_dir: str | Path):
+def realsense_capture(serial: str, output_dir: str | Path) -> Iterator[Callable[[MotionArrival], None]]:
     """Open one camera and yield a synchronous MotionArrival callback."""
     output = Path(output_dir)
     if output.exists():
@@ -163,7 +182,7 @@ def realsense_capture(serial: str, output_dir: str | Path):
     with open_realsense(serial) as stream:
         output.mkdir(parents=True)
 
-        def capture(arrival):
+        def capture(arrival: MotionArrival) -> None:
             try:
                 metadata, images, _ = stream.capture()
                 save_capture(output, arrival, metadata, images)

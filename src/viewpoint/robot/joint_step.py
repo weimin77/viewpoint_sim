@@ -7,8 +7,11 @@ Reads the controller, verifies enabled/idle, clears the queue, sends one
     python -m viewpoint.robot.joint_step --joint 1 --delta 2 --speed 200 --execute
 """
 
+from __future__ import annotations
+
 import argparse
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -17,10 +20,13 @@ from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import load_config
 from viewpoint.simulation.kinematics import Kinematics
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
 ROOT = Path.cwd()
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host", default="10.12.94.245")
     parser.add_argument("--joint", type=int, required=True, choices=range(1, 7))

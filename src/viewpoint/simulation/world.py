@@ -6,9 +6,12 @@ owns the renderer cache. Anything that needs to *move* the arm ends up here
 because only here is there a model to move.
 """
 
+from __future__ import annotations
+
 import os
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, Literal, overload
 
 import mujoco
 import numpy as np
@@ -21,17 +24,30 @@ from viewpoint.simulation.model_builder import build_model_xml
 
 from . import collision, execution
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import Self
+
+    from mujoco import Renderer
+    from numpy.typing import ArrayLike, NDArray
+
+    from viewpoint.core.types import FloatArray, ImageArray, Record
+
+    from .viewer import Viewer
+
 
 class World:
-    def __init__(self, cfg, gui=False, speed=1.0, *, viewer_factory=None):
+    def __init__(
+        self, cfg: Record, gui: bool = False, speed: float = 1.0, *, viewer_factory: Callable[..., Viewer] | None = None
+    ) -> None:
         self.cfg, self.gui = cfg, gui
         # Playback pacing multiplier. It only divides wall-clock sleeps; no
         # recorded number (steps, poses, timings) depends on it.
         self.speed = max(0.05, float(speed))
         # Replay overrides these so the slider and the pause button work while
         # the arm is already moving; `run` leaves them as they are.
-        self.speed_source = lambda: self.speed
-        self.frame_hook = None
+        self.speed_source: Callable[[], float] = lambda: self.speed
+        self.frame_hook: Callable[[], None] | None = None
         self.mount = mount_transform(cfg)
         self.kin = Kinematics(
             ROOT / cfg["robot"]["urdf"], cfg["robot"]["flange_link"], cfg["robot"]["base_position_B_m"]
@@ -67,12 +83,12 @@ class World:
             ),
             cfg["motion"]["collision_margin_m"],
         )
-        self.renderers = {}
-        self.viewer = None
+        self.renderers: dict[tuple[int, int], Renderer] = {}
+        self.viewer: Viewer | None = None
         self._owns_viewer = viewer_factory is None
         self.set_q(cfg["robot"]["home_q_rad"])
         if gui:
-            if self._owns_viewer:
+            if viewer_factory is None:
                 from mujoco import viewer as mjviewer
 
                 self.viewer = mjviewer.launch_passive(self.model, self.data, show_left_ui=False, show_right_ui=False)
@@ -86,11 +102,11 @@ class World:
             self.viewer.sync()
 
     @property
-    def q(self):
-        return self.data.qpos[self.qadr].copy()
+    def q(self) -> FloatArray:
+        return np.copy(self.data.qpos[self.qadr])
 
-    def set_q(self, q):
-        q = np.asarray(q, dtype=float)
+    def set_q(self, q: ArrayLike) -> None:
+        q = np.asarray(q, dtype=np.float64)
         if q.shape != (len(self.joint_ids),):
             raise ValueError("Expected six arm joints")
         self.data.qpos[self.qadr] = q
@@ -99,29 +115,29 @@ class World:
         self.data.qacc_warmstart[:] = 0
         mujoco.mj_forward(self.model, self.data)
 
-    def flange_pose(self):
+    def flange_pose(self) -> FloatArray:
         T = np.eye(4)
         T[:3, :3] = self.data.xmat[self.flange].reshape(3, 3)
         T[:3, 3] = self.data.xpos[self.flange]
         return T
 
-    def camera_pose(self):
+    def camera_pose(self) -> FloatArray:
         T = np.eye(4)
         T[:3, :3] = self.data.site_xmat[self.optical_site].reshape(3, 3)
         T[:3, 3] = self.data.site_xpos[self.optical_site]
         return T
 
-    def collision_current(self):
+    def collision_current(self) -> str | None:
         reason = collision.joint_limit_violation(
             self.q, self.kin.lower, self.kin.upper, self.cfg["robot"]["joint_limit_margin_rad"]
         )
         return reason or self.checker.violation()
 
-    def collision(self, q):
+    def collision(self, q: FloatArray) -> str | None:
         self.set_q(q)
         return self.collision_current()
 
-    def _camera(self, T_BC, camera):
+    def _camera(self, T_BC: FloatArray, camera: Record) -> None:
         # OpenCV optical: x right, y down, z forward. MuJoCo camera: x right,
         # y up, negative z forward. The 180-degree x rotation is essential.
         R = T_BC[:3, :3] @ np.diag([1, -1, -1])
@@ -140,13 +156,32 @@ class World:
         mujoco.mj_kinematics(self.model, self.data)
         mujoco.mj_camlight(self.model, self.data)
 
-    def _renderer(self, camera):
+    def _renderer(self, camera: Record) -> Renderer:
         key = (camera["width"], camera["height"])
         if key not in self.renderers:
             self.renderers[key] = mujoco.Renderer(self.model, height=key[1], width=key[0])
         return self.renderers[key]
 
-    def render(self, T_BC, camera=None, segmentation_only=False, food_only=False):
+    @overload
+    def render(
+        self,
+        T_BC: FloatArray,
+        camera: Record | None = None,
+        segmentation_only: Literal[False] = False,
+        food_only: bool = False,
+    ) -> tuple[ImageArray, NDArray[np.float32], NDArray[np.int32]]: ...
+    @overload
+    def render(
+        self,
+        T_BC: FloatArray,
+        camera: Record | None = None,
+        *,
+        segmentation_only: Literal[True],
+        food_only: bool = False,
+    ) -> tuple[None, None, NDArray[np.int32]]: ...
+    def render(
+        self, T_BC: FloatArray, camera: Record | None = None, segmentation_only: bool = False, food_only: bool = False
+    ) -> tuple[ImageArray | None, NDArray[np.float32] | None, NDArray[np.int32]]:
         camera = camera or self.cfg["camera"]["rgb"]
         self._camera(T_BC, camera)
         renderer = self._renderer(camera)
@@ -174,7 +209,7 @@ class World:
         body[valid] = self.model.geom_bodyid[ids[valid]]
         return rgb, depth, body
 
-    def isolated_food_masks(self, T_BC):
+    def isolated_food_masks(self, T_BC: FloatArray) -> list[NDArray[np.bool_]]:
         groups = self.model.geom_group.copy()
         masks = []
         try:
@@ -188,15 +223,15 @@ class World:
             self.model.geom_group[:] = groups
         return masks
 
-    def overview(self):
+    def overview(self) -> ImageArray:
         c = {"width": 960, "height": 640, "fx": 800.0, "fy": 800.0, "cx": 479.5, "cy": 319.5}
         return self.render(look_at([-0.80, -0.70, 0.65], [0.28, 0, 0.28], [0, 0, 1]), c)[0]
 
-    def draw_view(self, T_BC):
+    def draw_view(self, T_BC: FloatArray) -> None:
         if self.viewer is not None:
             self.viewer.sync()
 
-    def execute(self, path):
+    def execute(self, path: list[list[float]]) -> Record:
         motion = self.cfg["motion"]
         kinematic = motion["execution_mode"] == "kinematic"
         dt = self.model.opt.timestep
@@ -208,16 +243,17 @@ class World:
         frame_delay = 0.015 if kinematic else dt * 12
         base_stride = 1 if kinematic else 12
 
-        def speed():
+        def speed() -> float:
             return max(0.05, float(self.speed_source()))
 
         on_frame = None
         if self.viewer is not None:
 
-            def on_frame():
+            def on_frame() -> None:
                 if self.frame_hook is not None:
                     self.frame_hook()
-                self.viewer.sync()
+                if self.viewer is not None:
+                    self.viewer.sync()
                 time.sleep(frame_delay)
 
         return execution.execute(
@@ -233,21 +269,21 @@ class World:
             sync_every=lambda: base_stride * speed(),
         )
 
-    def export_scene(self, path):
+    def export_scene(self, path: str | Path) -> None:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         relative = os.path.relpath(ROOT / "assets/mycobot_pro_630", path.parent)
         path.write_text(build_model_xml(self.cfg, relative), encoding="utf-8")
 
-    def close(self):
+    def close(self) -> None:
         for renderer in self.renderers.values():
             renderer.close()
         self.renderers.clear()
         if self.viewer is not None and self._owns_viewer:
             self.viewer.close()
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *_):
+    def __exit__(self, *_: object) -> None:
         self.close()

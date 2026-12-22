@@ -1,23 +1,32 @@
 """Shared geometry and simulation export helpers."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import numpy as np
 
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
 
-def crop_box(food_uv, tray_uv, camera, padding):
+    from viewpoint.core.types import Record
+
+
+def crop_box(food_uv: ArrayLike, tray_uv: ArrayLike, camera: Record, padding: float) -> list[int]:
     p = np.vstack((food_uv, tray_uv))
     lo = np.maximum(np.floor(p.min(0) - padding), [0, 0]).astype(int)
     hi = np.minimum(np.ceil(p.max(0) + padding) + 1, [camera["width"], camera["height"]]).astype(int)
     return [int(lo[0]), int(lo[1]), int(hi[0]), int(hi[1])]
 
 
-def cropped_intrinsics(camera, rect):
+def cropped_intrinsics(camera: Record, rect: list[int]) -> Record:
     out = dict(camera)
     x0, y0, x1, y1 = rect
     out.update(width=x1 - x0, height=y1 - y0, cx=camera["cx"] - x0, cy=camera["cy"] - y0)
     return out
 
 
-def projection_matrix(camera, near=0.01, far=2.0):
+def projection_matrix(camera: Record, near: float = 0.01, far: float = 2.0) -> list[float]:
     """OpenGL projection for OpenCV pixels, including an off-center principal point.
 
     Pixel centers are integers in OpenCV; the half-pixel shift maps to raster centers.
@@ -33,4 +42,4 @@ def projection_matrix(camera, near=0.01, far=2.0):
             [0, 0, -1, 0],
         ]
     )
-    return P.flatten(order="F").tolist()
+    return list(P.flatten(order="F"))

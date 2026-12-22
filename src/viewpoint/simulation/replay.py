@@ -1,10 +1,13 @@
 """Replay and export saved MuJoCo joint paths."""
 
+from __future__ import annotations
+
 import json
 import sys
 import time
 from itertools import pairwise
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -12,12 +15,26 @@ from PIL import Image, ImageDraw
 from viewpoint.simulation.config import load_config
 from viewpoint.simulation.playback import FRAME_DT, Abort, Controls, Playback, Restart
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
-def _running(world):
+    from viewpoint.core.types import Record
+
+    from .viewer import Viewer
+    from .world import World
+
+
+def _running(world: World) -> bool:
     return True if world.viewer is None else world.viewer.is_running()
 
 
-def _kinematic_view(world, motion, path, state, edge_duration):
+def _kinematic_view(
+    world: World,
+    motion: Record,
+    path: list[list[float]],
+    state: Playback,
+    edge_duration: Callable[[float, Record], float],
+) -> None:
     """Walk one joint path in virtual time, so the slider acts immediately.
 
     Progress along an edge is advanced by ``FRAME_DT * speed / duration`` per
@@ -28,8 +45,8 @@ def _kinematic_view(world, motion, path, state, edge_duration):
     Pause, restart and quit all arrive through ``state.step()`` so this mode
     cannot drift from the physics one.
     """
-    for a, b in pairwise(path):
-        a, b = np.array(a), np.array(b)
+    for left, right in pairwise(path):
+        a, b = np.array(left), np.array(right)
         duration = max(edge_duration(float(np.max(np.abs(b - a))), motion), 1e-9)
         u = 0.0
         while u < 1.0:
@@ -43,18 +60,18 @@ def _kinematic_view(world, motion, path, state, edge_duration):
 
 
 def replay(
-    result,
-    gui=True,
-    gif=None,
-    physics=False,
-    speed=1.0,
-    controls=True,
+    result: str | Path,
+    gui: bool = True,
+    gif: str | Path | None = None,
+    physics: bool = False,
+    speed: float = 1.0,
+    controls: bool = True,
     *,
-    poll=None,
-    on_view=None,
-    hold_open=True,
-    viewer_factory=None,
-):
+    poll: Callable[[], None] | None = None,
+    on_view: Callable[[Record], None] | None = None,
+    hold_open: bool = True,
+    viewer_factory: Callable[..., Viewer] | None = None,
+) -> None:
     from viewpoint.simulation.execution import edge_duration
     from viewpoint.simulation.motion import interpolate, path_free
     from viewpoint.simulation.world import World

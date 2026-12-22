@@ -1,9 +1,12 @@
+from __future__ import annotations
+
 import json
 import time
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image
@@ -18,17 +21,35 @@ from viewpoint.planning.pose_generation import candidate_pose
 from viewpoint.simulation.feasibility import check as feasibility_check
 from viewpoint.simulation.motion import plan
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from typing import TextIO
+
+    from numpy.random import Generator
+
+    from viewpoint.core.types import FloatArray, ImageArray, Record
+    from viewpoint.simulation.world import World
+
 
 @dataclass
 class ViewPlan:
-    q_target_rad: np.ndarray
+    q_target_rad: FloatArray
     path_q_rad: list[list[float]]
-    ik: dict
+    ik: Record
 
 
 def plan_view(
-    world, q_start, T_BC_target, height_index, ik_rng, path_rng, *, height_axes=(), all_axes=(), preview=None
-):
+    world: World,
+    q_start: FloatArray,
+    T_BC_target: FloatArray,
+    height_index: int,
+    ik_rng: Generator,
+    path_rng: Generator,
+    *,
+    height_axes: Sequence[FloatArray] = (),
+    all_axes: Sequence[FloatArray] = (),
+    preview: Callable[[FloatArray], tuple[str | None, Record]] | None = None,
+) -> tuple[ViewPlan | None, str | None, Record]:
     """Plan from measured or simulated joint angles in model order (radians).
 
     Returns (ViewPlan or None, rejection reason or None, diagnostic fields).
@@ -37,10 +58,10 @@ def plan_view(
     that passed geometry and path checks. Planning never executes a path.
     """
     cfg = world.cfg
-    q_start = np.asarray(q_start, dtype=float)
+    q_start = np.asarray(q_start, dtype=np.float64)
     if q_start.shape != world.kin.lower.shape or not np.isfinite(q_start).all():
         raise ValueError("Expected finite starting joint angles in model order")
-    T_BC_target = np.asarray(T_BC_target, dtype=float)
+    T_BC_target = np.asarray(T_BC_target, dtype=np.float64)
     if T_BC_target.shape != (4, 4) or not np.isfinite(T_BC_target).all():
         raise ValueError("Expected a finite 4x4 target camera pose")
     if not 0 <= height_index < len(cfg["sampling"]["heights_above_tray_m"]):
@@ -88,11 +109,11 @@ def plan_view(
     return None, reason, diagnostics
 
 
-def execute_path(world, path):
+def execute_path(world: World, path: list[list[float]]) -> Record:
     return world.execute(path)
 
 
-def _preview_capture(world, pose):
+def _preview_capture(world: World, pose: FloatArray) -> tuple[str | None, Record]:
     capture = inspect_capture(world, pose)
     failures = capture["failures"]
     if failures:
@@ -100,12 +121,19 @@ def _preview_capture(world, pose):
     return None, {}
 
 
-def _write_candidate(log, state):
+def _write_candidate(log: TextIO, state: Record) -> None:
     log.write(json.dumps(state, ensure_ascii=False) + "\n")
     log.flush()
 
 
-def run(world, output, *, poll=None, on_capture=None, after_view=None):
+def run(
+    world: World,
+    output: str | Path,
+    *,
+    poll: Callable[[], None] | None = None,
+    on_capture: Callable[[Record, ImageArray], None] | None = None,
+    after_view: Callable[[Record, World], object] | None = None,
+) -> Record:
     """Plan views in layers. ``after_view(record, world)`` runs as soon as one
     view is accepted, so a real robot can execute it before planning continues."""
     output = Path(output)
@@ -118,14 +146,18 @@ def run(world, output, *, poll=None, on_capture=None, after_view=None):
     seeds = np.random.SeedSequence(cfg["seed"]).spawn(4)
     sample_rng, ik_rng, path_rng, jitter_rng = [np.random.default_rng(k) for k in seeds]
     start_time = time.monotonic()
-    current = np.array(cfg["robot"]["home_q_rad"], dtype=float)
+    current = np.array(cfg["robot"]["home_q_rad"], dtype=np.float64)
     initial_collision = world.collision(current)
     if initial_collision:
         raise ValueError("Home configuration is invalid: " + initial_collision)
-    accepted, all_axes, heights = [], [], []
+    accepted: list[Record] = []
+    all_axes: list[FloatArray] = []
+    heights: list[Record] = []
     with (output / "candidates.jsonl").open("w", encoding="utf-8") as log:
         for height_index, h in enumerate(s["heights_above_tray_m"]):
-            failures, count, attempts, axes = Counter(), 0, 0, []
+            failures: Counter[str] = Counter()
+            count, attempts = 0, 0
+            axes: list[FloatArray] = []
             while count < s["target_per_height"] and attempts < s["max_attempts_per_height"]:
                 if poll is not None:
                     poll()
@@ -163,6 +195,8 @@ def run(world, output, *, poll=None, on_capture=None, after_view=None):
                     failures[reason] += 1
                     state.update(accepted=False, reason=reason)
                 else:
+                    if view_plan is None:
+                        raise RuntimeError("No plan or rejection reason")
                     path = view_plan.path_q_rad
                     failure_reason = "execution_failed"
                     try:
@@ -247,6 +281,8 @@ def run(world, output, *, poll=None, on_capture=None, after_view=None):
                         ],
                     )
                     folder = output / candidate_id
+                    if geometry is None:
+                        raise RuntimeError("Missing accepted pose geometry")
                     record = save_capture(folder, capture, record, geometry, cfg)
                     Image.fromarray(world.overview()).save(folder / "overview.png")
                     accepted.append(record)

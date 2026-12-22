@@ -6,8 +6,11 @@ record. The QA thresholds themselves live in ``quality`` so they can be tested
 without a simulator.
 """
 
+from __future__ import annotations
+
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -16,8 +19,14 @@ from viewpoint.acquisition.quality import assess
 from viewpoint.core.geometry import tray_ratio
 from viewpoint.simulation.geometry import crop_box, cropped_intrinsics
 
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
 
-def inspect_capture(world, T_BC):
+    from viewpoint.core.types import DepthArray, FloatArray, ImageArray, Record
+    from viewpoint.simulation.world import World
+
+
+def inspect_capture(world: World, T_BC: FloatArray) -> Record:
     """Render one capture, then hand the arrays to the quality assessment.
 
     Rendering is the only engine-dependent part; ``quality.assess`` is a pure
@@ -37,13 +46,15 @@ def inspect_capture(world, T_BC):
     }
 
 
-def _save_images(folder, rgb, depth, labels, prefix=""):
+def _save_images(
+    folder: Path, rgb: ImageArray, depth: DepthArray, labels: NDArray[np.uint16], prefix: str = ""
+) -> None:
     for name, array in zip(("rgb", "depth_mm", "instance"), (rgb, depth, labels), strict=False):
-        Image.fromarray(array).save(folder / f"{prefix}{name}.png")
+        Image.fromarray(np.asarray(array)).save(folder / f"{prefix}{name}.png")
     Image.fromarray((labels > 0).astype(np.uint8) * 255).save(folder / f"{prefix}food_mask.png")
 
 
-def save_capture(folder, capture, record, geometry, cfg):
+def save_capture(folder: Path, capture: Record, record: Record, geometry: Record, cfg: Record) -> Record:
     folder = Path(folder)
     folder.mkdir(parents=True)
     rgb, depth, labels = (capture[k] for k in ("rgb", "depth_mm", "labels"))

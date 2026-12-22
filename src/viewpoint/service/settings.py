@@ -1,7 +1,10 @@
 """Local workstation preferences and device setup."""
 
+from __future__ import annotations
+
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -9,6 +12,12 @@ from viewpoint.perception.camera import open_realsense, resolve_serial
 from viewpoint.planning.config import validate_config
 from viewpoint.robot.controller import Settings
 from viewpoint.robot.workcell import Rectification, read_planning_config, set_camera_config, write_json
+
+if TYPE_CHECKING:
+    from collections import Counter
+    from collections.abc import Callable
+
+    from viewpoint.core.types import FloatArray, Record
 
 ROBOT_PATH = Path("local/robot_config.json")
 PREFERENCES_PATH = Path("local/workstation.local.json")
@@ -28,11 +37,11 @@ SAMPLING_FIELDS = {
 }
 
 
-def read_robot_config(path):
+def read_robot_config(path: str | Path) -> Record:
     path = Path(path)
     identity = np.eye(4).tolist()
     fields = Settings.__dataclass_fields__
-    defaults = dict(
+    defaults: Record = dict(
         host=None,
         speed=None,
         axes=None,
@@ -47,7 +56,7 @@ def read_robot_config(path):
     return defaults
 
 
-def read_preferences(planning_config, path=PREFERENCES_PATH):
+def read_preferences(planning_config: Record, path: str | Path = PREFERENCES_PATH) -> Record:
     path = Path(path)
     sampling = planning_config["sampling"]
     count = sampling.get("target_per_height", 4)
@@ -55,7 +64,7 @@ def read_preferences(planning_config, path=PREFERENCES_PATH):
         [height, count]
         for height in sampling.get("heights_above_tray", sampling.get("heights_above_tray_mm", (261, 360, 420)))
     ]
-    defaults = dict(
+    defaults: Record = dict(
         robot_path=str(ROBOT_PATH),
         serial="",
         matrix_unit="mm",
@@ -70,7 +79,9 @@ def read_preferences(planning_config, path=PREFERENCES_PATH):
     return defaults
 
 
-def save_workstation_settings(robot, preferences, *, intrinsics, depth_range):
+def save_workstation_settings(
+    robot: Record, preferences: Record, *, intrinsics: Record, depth_range: list[float]
+) -> None:
     planning = read_planning_config()
     planning["camera"].update(rgb=intrinsics, depth_range=depth_range)
     for key in ("depth_range_mm", "depth_range_m"):
@@ -91,14 +102,14 @@ def save_workstation_settings(robot, preferences, *, intrinsics, depth_range):
     write_json(PREFERENCES_PATH, preferences)
 
 
-def read_camera_setup(serial):
+def read_camera_setup(serial: str | None) -> tuple[str, Record]:
     serial = resolve_serial(serial)
     with open_realsense(serial) as stream:
         camera, _, _ = stream.capture()
     return serial, Rectification(camera["rgb"]).intrinsics
 
 
-def entered_number(text, label, convert=float):
+def entered_number(text: str, label: str, convert: Callable[[str], float] = float) -> float:
     if not text.strip():
         raise ValueError(f"Enter {label}")
     try:
@@ -111,7 +122,7 @@ def entered_number(text, label, convert=float):
     return value
 
 
-def plan_summary(layers, achieved, tray_xy):
+def plan_summary(layers: list[tuple[float, int]], achieved: Counter[int], tray_xy: FloatArray) -> str:
     requested = sum(count for _, count in layers)
     generated = sum(achieved.values())
     per_layer = "   ·   ".join(

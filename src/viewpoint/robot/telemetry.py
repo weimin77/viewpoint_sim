@@ -1,13 +1,19 @@
 """Read-only robot telemetry and a separate MuJoCo feedback view."""
 
+from __future__ import annotations
+
 import json
 import logging
 import math
 import socket
 import threading
 from time import monotonic, time
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from viewpoint.core.types import Record
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +32,7 @@ class TelemetryProtocolError(RobotTelemetryError):
     """The controller closed the link or answered out of sequence."""
 
 
-def retry_delay(interval, failures, cap=30.0):
+def retry_delay(interval: float, failures: int, cap: float = 30.0) -> float:
     """Exponential backoff for a failed read, capped and never below ``interval``."""
     return min(cap, interval * 2 ** min(max(0, failures), 16))
 
@@ -41,18 +47,18 @@ class RoboFlowTelemetry:
     reconnects only after a failure.
     """
 
-    def __init__(self, host, port=5001, timeout=2.0):
+    def __init__(self, host: str | list[str], port: int = 5001, timeout: float = 2.0) -> None:
         if isinstance(host, str):
             host = [part.strip() for part in host.split(",")]
         self.hosts = [part for part in host if part]
         if not self.hosts:
             raise ValueError("At least one RoboFlow host is required")
         self.host, self.port, self.timeout = self.hosts[0], port, timeout
-        self._socket = None
+        self._socket: socket.socket | None = None
         self._lock = threading.Lock()
         self.connections = 0
 
-    def _connect(self):
+    def _connect(self) -> None:
         errors = []
         for candidate in [self.host] + [name for name in self.hosts if name != self.host]:
             try:
@@ -65,14 +71,16 @@ class RoboFlowTelemetry:
                 errors.append(f"{candidate}: {error}")
         raise OSError("No RoboFlow host reachable (" + "; ".join(errors) + ")")
 
-    def close(self):
+    def close(self) -> None:
         if self._socket is not None:
             try:
                 self._socket.close()
             finally:
                 self._socket = None
 
-    def _exchange(self, name):
+    def _exchange(self, name: str) -> int | list[float]:
+        if self._socket is None:
+            raise TelemetryProtocolError("Robot connection is closed")
         self._socket.sendall((name + "()\n").encode("ascii"))
         prefix = (name + ":").encode("ascii")
         reply = b""
@@ -87,14 +95,15 @@ class RoboFlowTelemetry:
             if reply.startswith(prefix) and (
                 payload.endswith(b"]") if name in ("get_angles", "get_coords") else payload in (b"0", b"1")
             ):
-                return json.loads(payload)
+                value: int | list[float] = json.loads(payload)
+                return value
         raise TelemetryProtocolError(f"Oversized RoboFlow response for {name}")
 
-    def read(self):
+    def read(self) -> Record:
         with self._lock:
             return self._read_locked()
 
-    def _read_locked(self):
+    def _read_locked(self) -> Record:
         if self._socket is None:
             self._connect()
         try:
@@ -110,7 +119,7 @@ class RoboFlowTelemetry:
             self.close()
             raise
 
-    def command(self, text):
+    def command(self, text: str) -> str:
         """Send one motion command on the same socket and require an ``[ok]`` reply.
 
         The lock serialises commands with the read loop, so a polling read can
@@ -123,6 +132,8 @@ class RoboFlowTelemetry:
             if self._socket is None:
                 self._connect()
             try:
+                if self._socket is None:
+                    raise TelemetryProtocolError("Robot connection is closed")
                 self._socket.sendall(text.encode("ascii"))
                 reply = b""
                 while len(reply) <= 4096:
@@ -134,12 +145,13 @@ class RoboFlowTelemetry:
                         return reply.decode("ascii", "replace").strip()
                     if reply.endswith(b"[error]") or reply.endswith(b"[fail]"):
                         raise TelemetryProtocolError(reply.decode("ascii", "replace").strip())
+                raise TelemetryProtocolError("Oversized command reply")
             except OSError as error:
                 self.close()
                 raise TelemetryProtocolError(f"Command failed: {error}") from error
 
     @staticmethod
-    def _validate(values):
+    def _validate(values: Record) -> Record:
         enabled, moving, angles, coords = (values[name] for name in READ_COMMANDS)
         if type(enabled) is not int or enabled not in (0, 1):
             raise ValueError("Invalid RoboFlow enabled state")
@@ -168,18 +180,25 @@ class RoboFlowTelemetry:
 class LiveTwin:
     """Poll a telemetry adapter; render raw joint feedback without robot control."""
 
-    def __init__(self, config, source=None, interval=1.0, stale_after=3.0, max_backoff=30.0):
+    def __init__(
+        self,
+        config: Record,
+        source: RoboFlowTelemetry | None = None,
+        interval: float = 1.0,
+        stale_after: float = 3.0,
+        max_backoff: float = 30.0,
+    ) -> None:
         self.config, self.source = config, source
         self.interval, self.stale_after = interval, stale_after
         self.max_backoff = max_backoff
         mapping = ((config or {}).get("robot") or {}).get("joint_mapping") or {}
-        self.signs = np.asarray(mapping.get("signs", [1.0] * 6), dtype=float)
-        self.offsets = np.asarray(mapping.get("offsets_deg", [0.0] * 6), dtype=float)
+        self.signs = np.asarray(mapping.get("signs", [1.0] * 6), dtype=np.float64)
+        self.offsets = np.asarray(mapping.get("offsets_deg", [0.0] * 6), dtype=np.float64)
         self.mapping_status = "verified" if mapping.get("verified") is True else "unverified"
         self.lock = threading.Lock()
         self.stop_event = threading.Event()
         self.camera_event = threading.Event()
-        self.state = {
+        self.state: Record = {
             "status": "offline" if source is None else "connecting",
             "message": "No robot configured" if source is None else "Waiting for feedback",
             "joints_deg": None,
@@ -190,15 +209,15 @@ class LiveTwin:
             "mapping": self.mapping_status,
             "source": "roboflow" if source is not None else "none",
         }
-        self.last_received = None
-        self.frame = None
-        self.pending_camera = None
+        self.last_received: float | None = None
+        self.frame: bytes | None = None
+        self.pending_camera: tuple[str, float, float] | None = None
         self.thread = None
         if source is not None:
             self.thread = threading.Thread(target=self._worker, name="live-twin", daemon=True)
             self.thread.start()
 
-    def snapshot(self):
+    def snapshot(self) -> Record:
         with self.lock:
             state = dict(self.state)
             age = None if self.last_received is None else monotonic() - self.last_received
@@ -208,11 +227,11 @@ class LiveTwin:
             state["message"] = "Feedback timed out; displayed pose is frozen"
         return state
 
-    def image(self):
+    def image(self) -> bytes | None:
         with self.lock:
             return self.frame
 
-    def move_camera(self, action, dx, dy):
+    def move_camera(self, action: str, dx: float, dy: float) -> None:
         if action not in ("rotate", "pan", "zoom", "home", "top", "front"):
             raise ValueError("Unknown camera action")
         if any(
@@ -230,7 +249,7 @@ class LiveTwin:
             self.pending_camera = (action, dx, dy)
         self.camera_event.set()
 
-    def close(self):
+    def close(self) -> None:
         self.stop_event.set()
         self.camera_event.set()
         if self.thread is not None:
@@ -240,7 +259,9 @@ class LiveTwin:
         if self.source is not None and hasattr(self.source, "close"):
             self.source.close()
 
-    def _worker(self):
+    def _worker(self) -> None:
+        if self.source is None:
+            return
         import mujoco
 
         from viewpoint.simulation.web_image import jpeg

@@ -1,17 +1,25 @@
 """Preview or execute the configured myCobot Pro 630 viewpoint sequence."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import logging
 import sys
 from dataclasses import asdict
+from typing import TYPE_CHECKING
 
 from viewpoint.perception.camera import realsense_capture
 from viewpoint.planning import get_motion_points, matrix_to_euler_pose
 from viewpoint.robot.controller import Settings, execute_points, select_points
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
-def main(argv=None):
+    from viewpoint.robot.controller import MotionArrival
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--robot-config", help="Path to the site's robot configuration")
     parser.add_argument("--execute", action="store_true", help="Connect and move the physical robot")
@@ -47,13 +55,16 @@ def main(argv=None):
                 print(json.dumps(dict(id=point.id, height_index=point.height_index, pose=pose, pose_frame=frame)))
             return 0
 
-        def report_arrival(arrival):
+        if settings is None:
+            raise ValueError("Robot settings required for execution")
+
+        def report_arrival(arrival: MotionArrival) -> None:
             print(json.dumps(asdict(arrival), allow_nan=False), flush=True)
 
         if args.camera_serial:
             with realsense_capture(args.camera_serial, args.capture_output) as capture:
 
-                def capture_and_report(arrival):
+                def capture_and_report(arrival: MotionArrival) -> None:
                     report_arrival(arrival)
                     capture(arrival)
 

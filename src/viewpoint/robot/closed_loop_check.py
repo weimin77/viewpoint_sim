@@ -8,11 +8,14 @@ reported one. Optionally captures a real frame at the target.
     python -m viewpoint.robot.closed_loop_check --execute
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic, sleep
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -22,6 +25,11 @@ from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import apply_joint_mapping, load_config, mount_transform
 from viewpoint.simulation.kinematics import Kinematics
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from viewpoint.core.types import Record
+
 ROOT = Path.cwd()
 
 DELTA_SIM_DEG = np.array([3.0, 2.0, 0.0, 0.0, 2.0, 0.0])
@@ -29,16 +37,16 @@ REMOTE_SCRIPT = "/home/pi/realsense_ws/src/pi_grab_color.py"
 REMOTE_DIR = "~/realsense_ws/data/handeye_fk"
 
 
-def read_state(link):
+def read_state(link: Link) -> Record:
     return {
         "enabled": link.exchange("state_check"),
         "moving": link.exchange("check_running"),
-        "angles": np.array(link.exchange("get_angles"), dtype=float),
-        "tcp": np.array(link.exchange("get_coords"), dtype=float),
+        "angles": np.array(link.exchange("get_angles"), dtype=np.float64),
+        "tcp": np.array(link.exchange("get_coords"), dtype=np.float64),
     }
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host", default="10.12.94.245")
     parser.add_argument("--ssh", default="pi405")
@@ -53,8 +61,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     cfg = load_config()
-    signs = np.asarray(cfg["robot"]["joint_mapping"]["signs"], dtype=float)
-    offsets = np.asarray(cfg["robot"]["joint_mapping"]["offsets_deg"], dtype=float)
+    signs = np.asarray(cfg["robot"]["joint_mapping"]["signs"], dtype=np.float64)
+    offsets = np.asarray(cfg["robot"]["joint_mapping"]["offsets_deg"], dtype=np.float64)
     kin = Kinematics(
         PACKAGE_ROOT / cfg["robot"]["urdf"], cfg["robot"]["flange_link"], cfg["robot"]["base_position_B_m"]
     )
@@ -87,7 +95,7 @@ def main(argv=None):
 
         link.send("task_stop()\n")
         sleep(0.5)
-        q_ctrl = np.array(link.exchange("get_angles"), dtype=float)
+        q_ctrl = np.array(link.exchange("get_angles"), dtype=np.float64)
         q_sim_target = apply_joint_mapping(cfg, q_ctrl) + DELTA_SIM_DEG
         q_ctrl_target = (q_sim_target - offsets) / signs
         reply = link.send("set_angles(" + ",".join(f"{v:.3f}" for v in q_ctrl_target) + f",{args.speed})\n")
@@ -96,7 +104,7 @@ def main(argv=None):
         stable = None
         while monotonic() < deadline:
             sleep(0.15)
-            angles = np.array(link.exchange("get_angles"), dtype=float)
+            angles = np.array(link.exchange("get_angles"), dtype=np.float64)
             moving = link.exchange("check_running")
             error = float(np.max(np.abs(angles - q_ctrl_target)))
             if not moving and error <= args.settle_deg:

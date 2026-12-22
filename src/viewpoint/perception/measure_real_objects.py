@@ -8,8 +8,11 @@ on the measured board plane.
     python -m viewpoint.perception.measure_real_objects
 """
 
+from __future__ import annotations
+
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -20,13 +23,18 @@ from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import apply_joint_mapping, load_config, mount_transform
 from viewpoint.simulation.kinematics import Kinematics
 
+if TYPE_CHECKING:
+    from typing import Any
+
+    from viewpoint.core.types import FloatArray
+
 ROOT = Path.cwd()
 
 SCENE = ROOT / "outputs" / "real_scene_models"
 BOARD = ROOT / "outputs" / "real_scene_clean" / "board_measure.json"
 
 
-def main():
+def main() -> int:
     meta = json.loads((SCENE / "meta.json").read_text(encoding="utf-8"))
     intr = meta["intrinsics"]
     fx, fy, cx, cy = intr["fx"], intr["fy"], intr["ppx"], intr["ppy"]
@@ -53,13 +61,13 @@ def main():
     T_BC = kin.fk(np.radians(apply_joint_mapping(cfg, state["angles"]))) @ mount_transform(cfg)
     R, C = T_BC[:3, :3], T_BC[:3, 3]
 
-    def ray(u, v):
-        return R @ np.array([(u - cx) / fx, (v - cy) / fy, 1.0])
+    def ray(u: float, v: float) -> FloatArray:
+        return np.asarray(R @ np.array([(u - cx) / fx, (v - cy) / fy, 1.0]), dtype=np.float64)
 
-    def on_board(u, v):
+    def on_board(u: float, v: float) -> FloatArray:
         direction = ray(u, v)
         t = ((centre_B - C) @ up) / (direction @ up)
-        return C + t * direction
+        return np.asarray(C + t * direction, dtype=np.float64)
 
     mask_image = Image.new("L", (640, 360), 0)
     ImageDraw.Draw(mask_image).polygon(
@@ -83,12 +91,12 @@ def main():
     residual[valid] = zz - A @ coef
 
     above = (residual < -0.012) & valid
-    above = ndimage.binary_opening(above, np.ones((3, 3)))
-    above = ndimage.binary_closing(above, np.ones((7, 7)))
-    labels, count = ndimage.label(above, np.ones((3, 3)))
+    above = ndimage.binary_opening(above, np.ones((3, 3), dtype=bool))
+    above = ndimage.binary_closing(above, np.ones((7, 7), dtype=bool))
+    labels, count = ndimage.label(above, np.ones((3, 3), dtype=bool))
     sizes = ndimage.sum(above, labels, range(1, count + 1))
 
-    found = []
+    found: list[dict[str, Any]] = []
     for index in np.argsort(sizes)[::-1]:
         if sizes[index] < 1200 or len(found) >= 3:
             continue

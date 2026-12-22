@@ -1,26 +1,37 @@
 """Segment raised objects in a native D405 capture and project them to RGB."""
 
+from __future__ import annotations
+
 import argparse
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from typing import Any
+
+    from numpy.typing import NDArray
+
+    from viewpoint.core.types import FloatArray, ImageArray, Record
+
 DEFAULT_CONFIG = Path(__file__).with_name("config.json")
 
 
-def load_config(path=DEFAULT_CONFIG):
+def load_config(path: str | Path = DEFAULT_CONFIG) -> Record:
     config = json.loads(Path(path).read_text(encoding="utf-8"))
     settings = config["segmentation"]
     lo, hi = settings["depth_range_mm"]
     if not 0 < lo < hi or config["streams"]["depth"]["depth_scale_m"] <= 0:
         raise ValueError("请检查 depth_range_mm 和 depth_scale_m")
-    return config
+    return dict(config)
 
 
-def fit_plane(points):
+def fit_plane(points: FloatArray) -> tuple[FloatArray, float]:
     """Return unit normal and positive offset in mm for the dominant support."""
     if len(points) < 100:
         raise ValueError("有效深度点不足，无法拟合支撑平面")
@@ -36,7 +47,7 @@ def fit_plane(points):
     normals, offsets = normals[valid], offsets[valid]
     subset = points[:: max(1, len(points) // 4000)]
     votes = (np.abs(subset @ normals.T - offsets) < 6).sum(axis=0)
-    best = votes.argmax()
+    best = np.argmax(votes)
     normal, offset = normals[best], offsets[best]
     for _ in range(4):
         inliers = points[np.abs(points @ normal - offset) < 7]
@@ -49,7 +60,14 @@ def fit_plane(points):
     return normal * np.sign(offset), abs(offset)
 
 
-def segment_depth(raw, camera, height_mm=None, min_area_mm2=None, *, settings=None):
+def segment_depth(
+    raw: NDArray[Any],
+    camera: Record,
+    height_mm: float | None = None,
+    min_area_mm2: float | None = None,
+    *,
+    settings: Record | None = None,
+) -> tuple[NDArray[Any], FloatArray]:
     if settings is None:
         settings = load_config()["segmentation"]
     if height_mm is None:
@@ -74,7 +92,8 @@ def segment_depth(raw, camera, height_mm=None, min_area_mm2=None, *, settings=No
     mask = (valid & (height >= height_mm)).astype(np.uint8)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
-    count, labels = cv2.connectedComponents(mask)
+    count, components = cv2.connectedComponents(mask)
+    labels = np.asarray(components, dtype=np.int32)
     # Local projected area parallel to the image plane, with z in millimetres.
     pixel_mm2 = z**2 / (camera["fx"] * camera["fy"])
     areas_mm2 = np.bincount(labels.ravel(), weights=pixel_mm2.ravel(), minlength=count)
@@ -84,7 +103,7 @@ def segment_depth(raw, camera, height_mm=None, min_area_mm2=None, *, settings=No
     return lookup[labels], xyz
 
 
-def color_pixels(points_mm, capture):
+def color_pixels(points_mm: FloatArray, capture: Record) -> tuple[FloatArray, FloatArray, FloatArray]:
     """Project row vectors using the SDK column-major rotation in the calibration."""
     ext = capture["depth_to_color"]
     c = capture["streams"]["color"]
@@ -103,7 +122,7 @@ def color_pixels(points_mm, capture):
     return x * c["fx"] + c["ppx"], y * c["fy"] + c["ppy"], z
 
 
-def project_labels(labels, xyz, capture):
+def project_labels(labels: NDArray[Any], xyz: FloatArray, capture: Record) -> NDArray[Any]:
     c = capture["streams"]["color"]
     result = np.zeros((c["height"], c["width"]), np.uint16)
     settings = capture.get("segmentation") or load_config()["segmentation"]
@@ -127,7 +146,7 @@ def project_labels(labels, xyz, capture):
     return result
 
 
-def refine(bgr, projected):
+def refine(bgr: ImageArray, projected: NDArray[Any]) -> NDArray[Any]:
     """Grow each projected core with local GrabCut in chroma and brightness."""
     pad = 75
     kernel = np.ones((3, 3), np.uint8)
@@ -146,15 +165,17 @@ def refine(bgr, projected):
         inner = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
         outer = cv2.distanceTransform(1 - mask, cv2.DIST_L2, 5)
         seed = np.where(outer < 60, cv2.GC_PR_BGD, cv2.GC_BGD).astype(np.uint8)
-        seed[inner > inner.max() * 0.5] = cv2.GC_PR_FGD
-        core = inner > inner.max() * 0.65
+        seed[inner > np.max(inner) * 0.5] = cv2.GC_PR_FGD
+        core = inner > np.max(inner) * 0.65
         seed[core] = cv2.GC_FGD
         candidate = mask > 0
         if core.sum() >= 5 and (seed == cv2.GC_BGD).sum() >= 5:
             cv2.setRNGSeed(42)
-            cv2.grabCut(features[roi], seed, None, None, None, 4, cv2.GC_INIT_WITH_MASK)
+            cv2.grabCut(
+                features[roi], seed, (0, 0, 0, 0), np.zeros((1, 65)), np.zeros((1, 65)), 4, cv2.GC_INIT_WITH_MASK
+            )
             _, parts = cv2.connectedComponents(seed % 2)
-            candidate = parts == np.bincount(parts[core]).argmax()
+            candidate = parts == np.argmax(np.bincount(np.asarray(parts[core], dtype=np.int32)))
         distance = outer - inner
         take = candidate & (distance < best[roi])
         best[roi][take] = distance[take]
@@ -166,25 +187,31 @@ def refine(bgr, projected):
 class SegmentationResult:
     """Binary masks are uint8 (0/255). Instance labels are uint16 (0 = background)."""
 
-    depth_labels: np.ndarray
-    rgb_labels: np.ndarray
-    refined_labels: np.ndarray
+    depth_labels: NDArray[Any]
+    rgb_labels: NDArray[Any]
+    refined_labels: NDArray[Any]
 
     @property
-    def depth_mask(self):
+    def depth_mask(self) -> ImageArray:
         return (self.depth_labels > 0).astype(np.uint8) * 255
 
     @property
-    def rgb_mask(self):
+    def rgb_mask(self) -> ImageArray:
         return (self.rgb_labels > 0).astype(np.uint8) * 255
 
     @property
-    def refined_mask(self):
+    def refined_mask(self) -> ImageArray:
         return (self.refined_labels > 0).astype(np.uint8) * 255
 
 
 def segment_food(
-    depth: np.ndarray, rgb: np.ndarray, *, color_order="RGB", config=DEFAULT_CONFIG, height_mm=None, min_area_mm2=None
+    depth: NDArray[Any],
+    rgb: NDArray[Any],
+    *,
+    color_order: str = "RGB",
+    config: str | Path = DEFAULT_CONFIG,
+    height_mm: float | None = None,
+    min_area_mm2: float | None = None,
 ) -> SegmentationResult:
     """Segment a synchronized pair of raw Z16 and RGB8 arrays without saving files.
 
@@ -205,10 +232,10 @@ def segment_food(
     )
     projected = project_labels(labels, xyz, capture)
     bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR) if color_order == "RGB" else rgb
-    return SegmentationResult(labels, projected, refine(bgr, projected))
+    return SegmentationResult(labels, projected, refine(np.asarray(bgr, dtype=np.uint8), projected))
 
 
-def find_pair(folder):
+def find_pair(folder: Path) -> tuple[Path, Path]:
     pairs = []
     for depth in sorted(folder.glob("depth*.png")):
         if depth.stem in ("depth", "depth_z16"):
@@ -226,7 +253,16 @@ def find_pair(folder):
     return pairs[0]
 
 
-def run(folder, output, height_mm=None, min_area_mm2=None, *, config=DEFAULT_CONFIG, depth=None, rgb=None):
+def run(
+    folder: str | Path,
+    output: str | Path,
+    height_mm: float | None = None,
+    min_area_mm2: float | None = None,
+    *,
+    config: str | Path = DEFAULT_CONFIG,
+    depth: str | Path | None = None,
+    rgb: str | Path | None = None,
+) -> None:
     if (depth is None) != (rgb is None):
         raise ValueError("--depth 和 --rgb 需要同时指定")
     if depth is None:
@@ -239,7 +275,7 @@ def run(folder, output, height_mm=None, min_area_mm2=None, *, config=DEFAULT_CON
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
 
-    def save(name, image):
+    def save(name: str, image: NDArray[Any]) -> None:
         path = output / f"{name}.png"
         if not cv2.imwrite(str(path), image):
             raise OSError(path)
@@ -265,7 +301,7 @@ def run(folder, output, height_mm=None, min_area_mm2=None, *, config=DEFAULT_CON
     print(f"{Path(depth).name} 深度实例数 {result.depth_labels.max()}，输出目录 {output}")
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> None:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="D405 capture folder")

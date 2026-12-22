@@ -1,5 +1,7 @@
 """Read exports back and revalidate camera geometry, joint paths, and labels."""
 
+from __future__ import annotations
+
 import json
 import sys
 from pathlib import Path
@@ -14,7 +16,7 @@ from viewpoint.simulation.motion import path_free
 from viewpoint.simulation.world import World
 
 
-def verify(root):
+def verify(root: str | Path) -> None:
     root = Path(root)
     cfg = load_config(root / "config.json")
     views = json.loads((root / "views.json").read_text())
@@ -23,7 +25,7 @@ def verify(root):
         raise ValueError("Unexpected engine or robot model")
     if len(views) != s["accepted_total"]:
         raise ValueError("Accepted view count mismatch")
-    axes = []
+    axes: list[tuple[int, np.typing.NDArray[np.float64]]] = []
     with World(cfg) as w:
         for v in views:
             if not path_free(w, v["path_q_rad"]):

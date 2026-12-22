@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Grab one D405 colour frame. Read-only: no robot and no OpenCV dependency."""
 
+from __future__ import annotations
+
 import argparse
 import os
-import sys
+from typing import TYPE_CHECKING
 
 import numpy as np
 
+if TYPE_CHECKING:
+    from viewpoint.core.types import ImageArray
 
-def grab(width, height, frames):
+
+def grab(width: int, height: int, frames: int) -> ImageArray:
     import pyrealsense2 as rs
 
     pipeline = rs.pipeline()
@@ -29,7 +34,7 @@ def grab(width, height, frames):
     return image
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--height", type=int, default=360)
@@ -52,4 +57,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

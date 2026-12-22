@@ -8,8 +8,11 @@ reported in the workcell frame.
     python -m viewpoint.perception.segment_real_models
 """
 
+from __future__ import annotations
+
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -20,13 +23,22 @@ from viewpoint.simulation.config import ROOT as PACKAGE_ROOT
 from viewpoint.simulation.config import apply_joint_mapping, load_config, mount_transform
 from viewpoint.simulation.kinematics import Kinematics
 
+if TYPE_CHECKING:
+    from typing import Any
+
+    from viewpoint.core.types import FloatArray
+
 ROOT = Path.cwd()
 
 SCENE = ROOT / "outputs" / "real_scene_models"
 BOARD = ROOT / "outputs" / "real_scene_clean" / "board_measure.json"
 
 
-def ransac_plane(points, threshold, iterations=400, seed=0):
+def ransac_plane(
+    points: FloatArray, threshold: float, iterations: int = 400, seed: int = 0
+) -> tuple[int, FloatArray, FloatArray] | None:
+    if len(points) < 3:
+        return None
     rng = np.random.default_rng(seed)
     best = None
     for _ in range(iterations):
@@ -43,7 +55,7 @@ def ransac_plane(points, threshold, iterations=400, seed=0):
     return best
 
 
-def main():
+def main() -> int:
     meta = json.loads((SCENE / "meta.json").read_text(encoding="utf-8"))
     intr = meta["intrinsics"]
     fx, fy, cx, cy = intr["fx"], intr["fy"], intr["ppx"], intr["ppy"]
@@ -71,7 +83,7 @@ def main():
     T_BC = kin.fk(np.radians(apply_joint_mapping(cfg, state["angles"]))) @ mount_transform(cfg)
     R, C = T_BC[:3, :3], T_BC[:3, 3]
 
-    def project(point_B):
+    def project(point_B: FloatArray) -> tuple[float, float]:
         p = R.T @ (point_B - C)
         return (fx * p[0] / p[2] + cx, fy * p[1] / p[2] + cy)
 
@@ -90,6 +102,12 @@ def main():
     if best is None:
         raise SystemExit("plane fit failed")
     inliers, origin, normal = best
+    # Refine the plane through the inlier centroid, keeping the camera side positive.
+    surface = points_B[np.abs((points_B - origin) @ normal) < 0.004]
+    origin = surface.mean(axis=0)
+    centered = surface - origin
+    _, axes = np.linalg.eigh(centered.T @ centered)
+    normal = axes[:, 0]
     if normal @ (C - origin) < 0:
         normal = -normal
     signed = (points_B - origin) @ normal
@@ -97,19 +115,14 @@ def main():
         f"plane inliers {inliers} of {len(points_B)} "
         f"({100.0 * inliers / len(points_B):.1f}%), normal {np.round(normal, 4).tolist()}"
     )
-    weights = np.abs(signed) < 0.004
-    coeff = np.linalg.lstsq(np.c_[points_B[weights], np.ones(weights.sum())], points_B[weights] @ normal, rcond=None)[0]
-    normal = coeff[:3] / np.linalg.norm(coeff[:3])
-    offset = coeff[3]
-    signed = points_B @ normal - offset
 
     height = np.zeros_like(depth)
     height[valid] = signed
     above = (height > 0.008) & valid
-    above = ndimage.binary_opening(above, np.ones((3, 3)))
-    labels, count = ndimage.label(above, np.ones((3, 3)))
+    above = ndimage.binary_opening(above, np.ones((3, 3), dtype=bool))
+    labels, count = ndimage.label(above, np.ones((3, 3), dtype=bool))
     sizes = ndimage.sum(above, labels, range(1, count + 1))
-    found = []
+    found: list[dict[str, Any]] = []
     for index in np.argsort(sizes)[::-1]:
         if sizes[index] < 1200 or len(found) >= 3:
             continue
@@ -142,7 +155,7 @@ def main():
         "objects": found,
         "board_centre_B_mm": board["board_centre_B_mm"],
         "plane_normal_B": normal.tolist(),
-        "plane_offset_m": float(offset),
+        "plane_offset_m": float(origin @ normal),
         "camera_B_mm": (C * 1000.0).tolist(),
     }
     (SCENE / "objects.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

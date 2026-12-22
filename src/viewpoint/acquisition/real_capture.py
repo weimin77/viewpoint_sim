@@ -5,6 +5,8 @@ and keeps a JPEG. ``RemoteCapture`` is the small transport used both by the
 single-frame button and by the serial real-acquisition runner.
 """
 
+from __future__ import annotations
+
 import logging
 import re
 import shutil
@@ -12,14 +14,27 @@ import subprocess
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PIL import Image
+
+if TYPE_CHECKING:
+    from viewpoint.core.types import Record
 
 logger = logging.getLogger(__name__)
 
 
 class RemoteCapture:
-    def __init__(self, ssh, script, remote_dir, output, *, timeout=60.0, jpeg_quality=88):
+    def __init__(
+        self,
+        ssh: str,
+        script: str,
+        remote_dir: str,
+        output: str | Path,
+        *,
+        timeout: float = 60.0,
+        jpeg_quality: int = 88,
+    ) -> None:
         self.ssh = ssh
         self.script = script
         self.remote_dir = remote_dir
@@ -50,7 +65,7 @@ class RemoteCapture:
         )
         return png
 
-    def grab_jpeg(self, tag):
+    def grab_jpeg(self, tag: str) -> Path:
         png = self.grab(tag)
         jpeg = png.with_suffix(".jpg")
         with Image.open(png) as image:
@@ -61,18 +76,18 @@ class RemoteCapture:
 class RealCapture:
     def __init__(
         self,
-        ssh,
-        script,
+        ssh: str,
+        script: str,
         *,
-        remote_dir="~/realsense_ws/data/handeye_fk",
-        output="outputs/real_capture",
-        timeout=60.0,
-        jpeg_quality=88,
-    ):
+        remote_dir: str = "~/realsense_ws/data/handeye_fk",
+        output: str | Path = "outputs/real_capture",
+        timeout: float = 60.0,
+        jpeg_quality: int = 88,
+    ) -> None:
         self.remote = RemoteCapture(ssh, script, remote_dir, output, timeout=timeout, jpeg_quality=jpeg_quality)
         self._lock = threading.Lock()
         self._busy = False
-        self._frame = None
+        self._frame: bytes | None = None
         self._status = {
             "configured": True,
             "busy": False,
@@ -82,20 +97,20 @@ class RealCapture:
             "image": None,
         }
 
-    def status(self):
+    def status(self) -> Record:
         with self._lock:
             return dict(self._status)
 
-    def image(self):
+    def image(self) -> bytes | None:
         with self._lock:
             return self._frame
 
-    def set_frame(self, data):
+    def set_frame(self, data: bytes) -> None:
         """Publish a frame captured by the serial runner."""
         with self._lock:
             self._frame = data
 
-    def start(self):
+    def start(self) -> None:
         with self._lock:
             if self._busy:
                 raise ValueError("A real capture is already running")
@@ -103,7 +118,7 @@ class RealCapture:
             self._status.update(busy=True, ok=None, message="Capturing one frame")
         threading.Thread(target=self._run, name="real-capture", daemon=True).start()
 
-    def _run(self):
+    def _run(self) -> None:
         try:
             tag = "web_" + datetime.now().strftime("%Y%m%d_%H%M%S")
             jpeg = self.remote.grab_jpeg(tag)

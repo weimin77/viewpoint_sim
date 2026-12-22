@@ -4,22 +4,33 @@ Collision checks are discrete (configurable maximum joint step), not continuous
 collision detection. No dynamics, torque, cable, or timing guarantee is implied.
 """
 
+from __future__ import annotations
+
 from itertools import pairwise
+from typing import TYPE_CHECKING
 
 import numpy as np
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
-def interpolate(a, b, resolution):
+    from numpy.random import Generator
+
+    from viewpoint.core.types import FloatArray
+    from viewpoint.simulation.world import World
+
+
+def interpolate(a: FloatArray, b: FloatArray, resolution: float) -> FloatArray:
     n = max(1, int(np.ceil(np.max(np.abs(b - a)) / resolution)))
     return np.linspace(a, b, n + 1)
 
 
-def edge_free(world, a, b):
+def edge_free(world: World, a: FloatArray, b: FloatArray) -> bool:
     step = world.cfg["motion"]["edge_resolution_rad"]
     return all(world.collision(q) is None for q in interpolate(a, b, step))
 
 
-def path_free(world, path):
+def path_free(world: World, path: Sequence[list[float] | FloatArray]) -> bool:
     return (
         bool(len(path))
         and all(edge_free(world, np.array(a), np.array(b)) for a, b in pairwise(path))
@@ -27,7 +38,7 @@ def path_free(world, path):
     )
 
 
-def plan(world, start, goal, rng):
+def plan(world: World, start: FloatArray, goal: FloatArray, rng: Generator) -> list[list[float]] | None:
     start, goal = np.asarray(start), np.asarray(goal)
     if world.collision(start) or world.collision(goal):
         return None
@@ -38,7 +49,7 @@ def plan(world, start, goal, rng):
     lo, hi = world.kin.lower + margin, world.kin.upper - margin
     trees = [([start.copy()], [-1]), ([goal.copy()], [-1])]
 
-    def extend(tree, target):
+    def extend(tree: tuple[list[FloatArray], list[int]], target: FloatArray) -> tuple[int | None, bool]:
         nodes, parents = tree
         index = int(np.argmin([np.linalg.norm(v - target) for v in nodes]))
         delta = target - nodes[index]
@@ -52,7 +63,7 @@ def plan(world, start, goal, rng):
         parents.append(index)
         return len(nodes) - 1, length <= cfg["rrt_step_rad"]
 
-    def trace(tree, i):
+    def trace(tree: tuple[list[FloatArray], list[int]], i: int) -> list[FloatArray]:
         seq = []
         while i != -1:
             seq.append(tree[0][i])

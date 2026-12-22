@@ -1,21 +1,32 @@
 """Read Pro 630 joint feedback and/or capture a RealSense RGB-D frameset."""
 
+from __future__ import annotations
+
 import argparse
 import json
 from pathlib import Path
 from time import time_ns
+from typing import TYPE_CHECKING
 
 import numpy as np
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
-def read_joints(host):
+    import pyrealsense2 as rs
+    from numpy.typing import NDArray
+
+    from viewpoint.core.types import Record
+
+
+def read_joints(host: str) -> Record:
     from pymycobot import ElephantRobot
 
     robot = ElephantRobot(host, 5001)
     try:
         if not robot.start_client():
             raise RuntimeError("Could not connect to the Pro 630 RoboFlow TCP service")
-        angles = np.asarray(robot.get_angles(), dtype=float)
+        angles = np.asarray(robot.get_angles(), dtype=np.float64)
         if angles.shape != (6,) or not np.isfinite(angles).all() or np.array_equal(angles, robot.invalid_coords()):
             raise RuntimeError("Pro 630 returned invalid joint feedback")
         return {"joint_angles_sdk": angles.tolist(), "received_unix_ns": time_ns()}
@@ -23,7 +34,7 @@ def read_joints(host):
         robot.stop_client()
 
 
-def intrinsics(profile):
+def intrinsics(profile: rs.video_stream_profile) -> Record:
     video = profile.as_video_stream_profile()
     k = video.get_intrinsics()
     return dict(
@@ -40,7 +51,7 @@ def intrinsics(profile):
     )
 
 
-def capture_frames(serial):
+def capture_frames(serial: str) -> tuple[Record, dict[str, NDArray[np.generic]]]:
     import pyrealsense2 as rs
 
     pipeline = rs.pipeline()
@@ -89,7 +100,7 @@ def capture_frames(serial):
         pipeline.stop()
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--robot-host", help="Pro 630 RoboFlow TCP host")
     parser.add_argument("--camera-serial", help="RealSense device serial number")
@@ -108,11 +119,17 @@ def main(argv=None):
             metadata["camera"], arrays = capture_frames(args.camera_serial)
         args.output.mkdir(parents=True)
         if args.camera_serial:
-            np.savez_compressed(args.output / "rgbd.npz", **arrays)
+            np.savez_compressed(
+                args.output / "rgbd.npz",
+                rgb=arrays["rgb"],
+                depth_z16=arrays["depth_z16"],
+                depth_aligned_z16=arrays["depth_aligned_z16"],
+            )
         (args.output / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     except (ImportError, OSError, RuntimeError, ValueError) as exc:
         parser.exit(1, f"Hardware probe failed: {exc}\n")
     print(args.output)
+    return 0
 
 
 if __name__ == "__main__":

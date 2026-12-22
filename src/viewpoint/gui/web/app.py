@@ -1,5 +1,7 @@
 """HTTP interface for simulation and explicitly configured hardware services."""
 
+from __future__ import annotations
+
 import json
 import logging
 import math
@@ -7,6 +9,7 @@ import secrets
 import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from ..providers import service
@@ -15,8 +18,42 @@ simulation = service("simulation")
 logger = logging.getLogger(__name__)
 
 
+class Snapshot(Protocol):
+    def snapshot(self) -> dict[str, Any]: ...
+    def image(self) -> bytes | None: ...
+
+
+class LiveView(Snapshot, Protocol):
+    source: object | None
+
+    def move_camera(self, action: str, dx: float, dy: float) -> None: ...
+    def close(self) -> None: ...
+
+
+class SimulationService(Protocol):
+    config: dict[str, Any]
+    real: Snapshot | None
+
+    def start(self, action: str, real: bool = False) -> None: ...
+    def snapshot(self) -> dict[str, Any]: ...
+    def image(self, name: str) -> bytes | None: ...
+    def move_camera(self, action: str, dx: float, dy: float) -> None: ...
+    def stop(self) -> None: ...
+    def close(self) -> None: ...
+
+
+class SimulationServer(ThreadingHTTPServer):
+    token: str
+    simulation: SimulationService
+    twin: LiveView
+    real_runner: Snapshot
+    real_capture: object
+
+
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, format, *args):
+    server: SimulationServer
+
+    def log_message(self, format: str, *args: object) -> None:
         if (
             self.command == "GET"
             and urlsplit(self.path).path.startswith("/api/")
@@ -26,7 +63,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         super().log_message(format, *args)
 
-    def respond(self, status, content, content_type):
+    def respond(self, status: int, content: bytes, content_type: str) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
@@ -35,10 +72,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(content)
 
-    def json_response(self, status, data):
+    def json_response(self, status: int, data: object) -> None:
         self.respond(status, json.dumps(data, allow_nan=False).encode(), "application/json")
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         path = urlsplit(self.path).path
         if path == "/":
             page = Path(__file__).with_name("web.html").read_text(encoding="utf-8")
@@ -97,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.json_response(404, {"error": "Not found"})
 
-    def do_POST(self):
+    def do_POST(self) -> None:
         if not secrets.compare_digest(self.headers.get("X-Simulation-Token", ""), self.server.token):
             self.json_response(403, {"error": "Invalid simulation token"})
             return
@@ -116,9 +153,11 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/stop":
                 self.server.simulation.stop()
             elif path == "/api/camera":
-                self.server.simulation.move_camera(data.get("action"), data.get("dx"), data.get("dy"))
+                self.server.simulation.move_camera(
+                    data.get("action", ""), data.get("dx", math.nan), data.get("dy", math.nan)
+                )
             elif path == "/api/v1/live-camera":
-                self.server.twin.move_camera(data.get("action"), data.get("dx"), data.get("dy"))
+                self.server.twin.move_camera(data.get("action", ""), data.get("dx", math.nan), data.get("dy", math.nan))
             elif path == "/api/v1/real-run":
                 self.server.simulation.start("capture", real=True)
             elif path == "/api/v1/real-capture":
@@ -134,31 +173,31 @@ class Handler(BaseHTTPRequestHandler):
             self.json_response(400, {"error": str(error)})
 
 
-def _local_addresses():
+def _local_addresses() -> list[str]:
     """Every non-loopback IPv4 address this host currently has."""
     try:
         infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
     except OSError:
         return []
-    return sorted({info[4][0] for info in infos if not info[4][0].startswith("127.")})
+    return sorted({str(info[4][0]) for info in infos if not str(info[4][0]).startswith("127.")})
 
 
 def serve(
     *,
-    config=None,
-    host="127.0.0.1",
-    port=8765,
-    speed=4.0,
-    robot_host=None,
-    pi_ssh=None,
-    pi_grab_script="/home/pi/realsense_ws/src/pi_grab_color.py",
-    real_speed=400,
-):
+    config: str | Path | None = None,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    speed: float = 4.0,
+    robot_host: str | None = None,
+    pi_ssh: str | None = None,
+    pi_grab_script: str = "/home/pi/realsense_ws/src/pi_grab_color.py",
+    real_speed: int = 400,
+) -> int:
     if not 1 <= port <= 65535:
         raise ValueError("Port must be between 1 and 65535")
     if not math.isfinite(speed) or speed <= 0:
         raise ValueError("Speed must be positive and finite")
-    server = ThreadingHTTPServer((host, port), Handler)
+    server = SimulationServer((host, port), Handler)
     try:
         server.token = secrets.token_urlsafe(32)
         server.simulation = simulation.Simulation(config, speed)

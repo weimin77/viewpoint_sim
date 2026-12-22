@@ -1,9 +1,12 @@
 """Live RealSense point-cloud preview and explicit PLY export."""
 
+from __future__ import annotations
+
 import tkinter as tk
 from collections import deque
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -11,14 +14,19 @@ from ...providers import service
 from .cloud_view import CloudView
 from .layout import button
 
+if TYPE_CHECKING:
+    from threading import Event
+
+    from ...contracts import CloudScene, Robot
+
 workstation = service("workstation")
 
 
 class CloudPreview:
-    def __init__(self, parent, stop, *, camera_frame):
+    def __init__(self, parent: tk.Tk, stop: Event, *, camera_frame: bool) -> None:
         self.stop = stop
         self.camera_frame = camera_frame
-        self.pending_frames = deque(maxlen=1)
+        self.pending_frames: deque[CloudScene] = deque(maxlen=1)
         self.saving = False
         self.window = tk.Toplevel(parent)
         self.window.title("RealSense point cloud")
@@ -44,7 +52,7 @@ class CloudPreview:
         ttk.Label(body, textvariable=self.status).pack(fill="x", pady=(8, 0))
         self.update_job = self.window.after(80, self.update)
 
-    def stream(self, driver, serial):
+    def stream(self, driver: Robot | None, serial: str | None) -> Exception | None:
         """Run in the workstation worker and leave only the newest pending frame."""
         try:
             if self.stop.is_set():
@@ -59,13 +67,13 @@ class CloudPreview:
             return error
         return None
 
-    def update(self):
+    def update(self) -> None:
         if not self.saving and self.pending_frames:
             scene = self.pending_frames.popleft()
             if self.view.scene is None:
                 self.view.load(scene)
                 if self.camera_frame and self.view.projection is not None:
-                    self.view.projection.orientation[:] = np.diag([1, -1, -1])
+                    self.view._orbit().orientation[:] = np.diag([1, -1, -1])
                 self.save_button.state(["!disabled"])
                 self.status.set("Live preview")
             else:
@@ -73,7 +81,7 @@ class CloudPreview:
             self.view.draw()
         self.update_job = self.window.after(80, self.update)
 
-    def save(self):
+    def save(self) -> None:
         scene = self.view.scene
         if scene is None or self.saving:
             return
@@ -94,10 +102,10 @@ class CloudPreview:
         finally:
             self.saving = False
 
-    def show_error(self, error):
+    def show_error(self, error: object) -> None:
         messagebox.showerror("RealSense point cloud", str(error), parent=self.window)
 
-    def close(self):
+    def close(self) -> None:
         self.stop.set()
         if self.window.winfo_exists():
             self.window.after_cancel(self.update_job)

@@ -1,8 +1,20 @@
 """Shared Tk styles and views for showing a MuJoCo scene and captured images."""
 
+from __future__ import annotations
+
 from time import monotonic
+from typing import TYPE_CHECKING
 
 from PIL import Image, ImageOps
+
+if TYPE_CHECKING:
+    import tkinter as tk
+    from types import ModuleType
+    from typing import Self
+
+    import mujoco
+
+    from ..contracts import SimulationWorld
 
 BACKGROUND = "#0C121C"
 SURFACE = "#151F2E"
@@ -15,7 +27,7 @@ ACCENT = "#63DEB4"
 ERROR = "#FFAAA9"
 
 
-def _configure_theme(root, ttk, *, font_size=10):
+def _configure_theme(root: tk.Tk, ttk: ModuleType, *, font_size: int = 10) -> str:
     from tkinter import font as tkfont
 
     style = ttk.Style(root)
@@ -108,7 +120,7 @@ def _configure_theme(root, ttk, *, font_size=10):
     return family
 
 
-def _card(parent, tk, ttk, title):
+def _card(parent: tk.Misc, tk: ModuleType, ttk: ModuleType, title: str) -> tuple[tk.Frame, tk.Frame]:
     border = tk.Frame(parent, bg=BORDER, padx=1, pady=1)
     content = ttk.Frame(border, style="Card.TFrame", padding=12)
     content.pack(fill="both", expand=True)
@@ -116,20 +128,22 @@ def _card(parent, tk, ttk, title):
     return border, content
 
 
-def _show_image(label, frame):
+def _show_image(label: tk.Label, frame: Image.Image) -> None:
     from PIL import ImageTk
 
     size = max(1, label.winfo_width()), max(1, label.winfo_height())
     fitted = ImageOps.contain(frame, size, Image.Resampling.BILINEAR)
     photo = ImageTk.PhotoImage(fitted, master=label)
     label.configure(image=photo, text="")
-    label.photo = photo
+    label.__dict__["photo"] = photo
 
 
 class SceneViewport:
+    model: mujoco.MjModel | None
+    data: mujoco.MjData | None
     """Present MuJoCo's renderer through the viewer interface used by World."""
 
-    def __init__(self, parent, tk, ttk, *, title="MuJoCo Workcell"):
+    def __init__(self, parent: tk.Misc, tk: ModuleType, ttk: ModuleType, *, title: str = "MuJoCo Workcell") -> None:
         self.frame, content = _card(parent, tk, ttk, title)
         ttk.Label(
             content, text="Drag to orbit   /   Right-drag to pan   /   Scroll to zoom", style="CardHint.TLabel"
@@ -139,7 +153,7 @@ class SceneViewport:
         viewport.pack_propagate(False)
         self.image = tk.Label(viewport, bg=VIEWPORT, fg=MUTED, text="Loading workcell...", borderwidth=0)
         self.image.pack(fill="both", expand=True)
-        self.renderer = None
+        self.renderer: mujoco.Renderer | None = None
         self.model = self.data = None
         self.last_render = float("-inf")
         self.pointer = (0, 0)
@@ -152,7 +166,7 @@ class SceneViewport:
         self.image.bind("<Button-4>", lambda _event: self._zoom(1))
         self.image.bind("<Button-5>", lambda _event: self._zoom(-1))
 
-    def attach(self, world):
+    def attach(self, world: SimulationWorld) -> Self:
         import mujoco
 
         self.close()
@@ -166,24 +180,26 @@ class SceneViewport:
         self.last_render = float("-inf")
         return self
 
-    def is_running(self):
+    def is_running(self) -> bool:
         return self.renderer is not None
 
-    def sync(self, *, force=False):
-        if not self.is_running():
+    def sync(self, *, force: bool = False) -> None:
+        if self.renderer is None:
             return
         now = monotonic()
         if not force and now - self.last_render < 1 / 30:
+            return
+        if self.data is None:
             return
         self.renderer.update_scene(self.data, camera=self.cam, scene_option=self.opt)
         _show_image(self.image, Image.fromarray(self.renderer.render()))
         self.last_render = now
 
-    def _set_pointer(self, event):
+    def _set_pointer(self, event: tk.Event[tk.Misc]) -> None:
         self.pointer = event.x, event.y
 
-    def _drag(self, event, *, pan):
-        if not self.is_running():
+    def _drag(self, event: tk.Event[tk.Misc], *, pan: bool) -> None:
+        if self.renderer is None:
             return
         x, y = self.pointer
         self._set_pointer(event)
@@ -192,15 +208,19 @@ class SceneViewport:
         action = mouse.mjMOUSE_MOVE_V if pan else mouse.mjMOUSE_ROTATE_V
         self._move_camera(action, (event.x - x) / height, (event.y - y) / height)
 
-    def _zoom(self, steps):
+    def _zoom(self, steps: float) -> None:
         if self.is_running():
             self._move_camera(self.mujoco.mjtMouse.mjMOUSE_ZOOM, 0, 0.05 * steps)
 
-    def _move_camera(self, action, dx, dy):
+    def _move_camera(self, action: mujoco.mjtMouse, dx: float, dy: float) -> None:
+        if self.renderer is None:
+            return
+        if self.model is None:
+            return
         self.mujoco.mjv_moveCamera(self.model, action, dx, dy, self.renderer.scene, self.cam)
         self.sync(force=True)
 
-    def close(self):
+    def close(self) -> None:
         if self.renderer is not None:
             self.renderer.close()
             self.renderer = None
@@ -208,7 +228,7 @@ class SceneViewport:
 
 
 class CameraPreview:
-    def __init__(self, parent, tk, ttk):
+    def __init__(self, parent: tk.Misc, tk: ModuleType, ttk: ModuleType) -> None:
         self.frame, content = _card(parent, tk, ttk, "Camera Preview")
         self.caption = ttk.Label(content, style="CardHint.TLabel")
         self.caption.pack(side="bottom", fill="x", pady=(10, 0))
@@ -220,17 +240,17 @@ class CameraPreview:
         self.image.bind("<Configure>", self._resize)
         self.clear()
 
-    def clear(self):
-        self.frame_rgb = None
+    def clear(self) -> None:
+        self.frame_rgb: Image.Image | None = None
         self.image.configure(image="", text="Run capture or replay to see an image.")
         self.caption.configure(text="Wrist camera RGB")
         self.image.photo = None
 
-    def show(self, image, caption):
+    def show(self, image: Image.Image, caption: str) -> None:
         self.frame_rgb = image.copy()
         _show_image(self.image, self.frame_rgb)
         self.caption.configure(text=caption)
 
-    def _resize(self, _event):
+    def _resize(self, _event: tk.Event[tk.Misc]) -> None:
         if self.frame_rgb is not None:
             _show_image(self.image, self.frame_rgb)

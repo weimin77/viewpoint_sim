@@ -1,14 +1,22 @@
 """Build the workstation window and its Tk form controls."""
 
+from __future__ import annotations
+
 import tkinter as tk
 from functools import partial
 from tkinter import ttk
+from typing import TYPE_CHECKING
 
 from .. import widgets as sim_ui
 from .cloud_view import CloudView
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
-def build_layout(app):
+    from .app import Workstation
+
+
+def build_layout(app: Workstation) -> None:
     frame = ttk.Frame(app.root, padding=(20, 16))
     frame.pack(fill="both", expand=True)
     header = ttk.Frame(frame)
@@ -29,7 +37,8 @@ def build_layout(app):
 
     setup = tab(app.steps, "Settings", scrollable=True)
     roi = tab(app.steps, "Scene", scrollable=True)
-    app.scene_step = app.steps.tabs()[-1]
+    tabs: Callable[[], tuple[str, ...]] = app.steps.tabs
+    app.scene_step = tabs()[-1]
     capture = tab(app.steps, "Plan & Capture")
     app.robot_tab = tab(app.views, "Robot")
     app.cloud_tab = tab(app.views, "Point Cloud")
@@ -51,7 +60,7 @@ def build_layout(app):
     build_capture(app, capture)
 
 
-def build_settings(app, setup):
+def build_settings(app: Workstation, setup: tk.Misc) -> None:
     section(setup, "Robot")
     app.host_entry = field(setup, "RoboFlow host", app.host)
     row = form_row(setup)
@@ -77,7 +86,7 @@ def build_settings(app, setup):
     motion_button(app, row, "Move to TCP", app.move_tcp)
 
 
-def build_scene(app, roi):
+def build_scene(app: Workstation, roi: tk.Misc) -> None:
     section(roi, "Scene")
     row = form_row(roi)
     button(row, "Import PCD / PLY", app.load_cloud, primary=True)
@@ -112,7 +121,7 @@ def build_scene(app, roi):
     )
 
 
-def build_capture(app, capture):
+def build_capture(app: Workstation, capture: tk.Misc) -> None:
     section(capture, "Sampling layers")
     note(capture, "Heights are measured above the tray surface.")
     table = form_row(capture)
@@ -162,7 +171,7 @@ def build_capture(app, capture):
     app.targets.bind("<<ListboxSelect>>", app.highlight_pose)
 
 
-def tab(notebook, name, *, scrollable=False):
+def tab(notebook: ttk.Notebook, name: str, *, scrollable: bool = False) -> ttk.Frame:
     page = ttk.Frame(notebook, padding=12 if not scrollable else 0)
     notebook.add(page, text=name)
     if not scrollable:
@@ -179,21 +188,21 @@ def tab(notebook, name, *, scrollable=False):
     return content
 
 
-def form_row(parent):
+def form_row(parent: tk.Misc) -> ttk.Frame:
     row = ttk.Frame(parent)
     row.pack(fill="x", pady=(3, 4))
     return row
 
 
-def section(parent, text):
+def section(parent: tk.Misc, text: str) -> None:
     ttk.Label(parent, text=text, style="Section.TLabel").pack(anchor="w", pady=(9, 4))
 
 
-def note(parent, text):
+def note(parent: tk.Misc, text: str) -> None:
     ttk.Label(parent, text=text, style="Muted.TLabel", wraplength=365).pack(anchor="w", pady=(3, 6))
 
 
-def unit_picker(parent, variable, *, placeholder=False):
+def unit_picker(parent: tk.Misc, variable: tk.StringVar, *, placeholder: bool = False) -> None:
     if placeholder and not variable.get():
         variable.set("File unit")
     ttk.Combobox(
@@ -201,7 +210,7 @@ def unit_picker(parent, variable, *, placeholder=False):
     ).pack(side="left", padx=4)
 
 
-def field(parent, label, value, *, compact=False):
+def field(parent: tk.Misc, label: str, value: tk.StringVar, *, compact: bool = False) -> ttk.Entry:
     frame = ttk.Frame(parent)
     frame.pack(side="left" if compact else "top", fill="x", padx=(0, 5), pady=(0, 5))
     ttk.Label(frame, text=label, style="Muted.TLabel").pack(anchor="w", pady=(0, 3))
@@ -210,7 +219,9 @@ def field(parent, label, value, *, compact=False):
     return entry
 
 
-def button(row, text, command, *, primary=False, style=None):
+def button(
+    row: tk.Misc, text: str, command: Callable[[], object], *, primary: bool = False, style: str | None = None
+) -> ttk.Button:
     button = ttk.Button(
         row, text=text, command=command, style=style or ("Primary.TButton" if primary else "Secondary.TButton")
     )
@@ -218,7 +229,9 @@ def button(row, text, command, *, primary=False, style=None):
     return button
 
 
-def motion_button(app, parent, text, command, *, primary=False):
+def motion_button(
+    app: Workstation, parent: tk.Misc, text: str, command: Callable[[], object], *, primary: bool = False
+) -> ttk.Button:
     widget = button(parent, text, command, primary=primary)
     app.motion_controls.append(widget)
     return widget

@@ -1,5 +1,7 @@
 """Physical myCobot Pro 630 and RealSense acquisition desktop."""
 
+from __future__ import annotations
+
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -8,6 +10,7 @@ from queue import Empty, SimpleQueue
 from threading import Event
 from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
+from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image
@@ -17,13 +20,28 @@ from .. import widgets as sim_ui
 from .cloud_preview import CloudPreview
 from .layout import build_layout, button, field, form_row, note, section
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from concurrent.futures import Future
+    from contextlib import AbstractContextManager
+    from typing import Any
+
+    import numpy as np
+    from numpy.typing import NDArray
+
+    from ...contracts import CloudScene, Point, Robot, SimulationWorld
+    from .cloud_view import CloudView
+
+    FloatArray = NDArray[np.float64]
+    Record = dict[str, Any]
+
 workstation = service("workstation")
 
 
 MATRIX_FILES = [("Matrix", ("*.json", "*.txt", "*.csv"))]
 
 
-def _open_robot(settings):
+def _open_robot(settings: object) -> tuple[AbstractContextManager[Robot], Robot, FloatArray]:
     connection = workstation.connect_robot(settings)
     robot = connection.__enter__()
     try:
@@ -34,10 +52,51 @@ def _open_robot(settings):
     return connection, robot, joints
 
 
+def _select(book: ttk.Notebook, tab: tk.Misc | str | None = None) -> str:
+    # Tk returns the selected widget path when called without a tab.
+    select: Callable[..., str] = book.select
+    return select() if tab is None else select(tab)
+
+
 class Workstation:
+    body: ttk.Panedwindow
+    scene_step: str
+    model_view: sim_ui.SceneViewport
+    camera_view: sim_ui.CameraPreview
+    cloud: CloudView
+    targets: tk.Listbox
+    save_button: ttk.Button
+    steps: ttk.Notebook
+    views: ttk.Notebook
+    robot_tab: ttk.Frame
+    cloud_tab: ttk.Frame
+    image_tab: ttk.Frame
+    host_entry: ttk.Entry
+    speed_entry: ttk.Entry
+    axes_entry: ttk.Entry
+    link_button: ttk.Button
+    robot_details_button: ttk.Button
+    capture_cloud_button: ttk.Button
+    pick_tray_button: ttk.Button
+    tray_height_entry: ttk.Entry
+    layers: ttk.Frame
+    run_button: ttk.Button
+    stop_button: ttk.Button
+    future: Future[Any] | None
+    feedback: Future[FloatArray] | None
+    done: Callable[[Any], object] | None
+    connection: AbstractContextManager[Robot] | None
+    robot: Robot | None
+    world: SimulationWorld | None
+    plan: tuple[Record, list[Point], list[int]] | None
+    sampling_window: tk.Toplevel | None
+    motion_controls: list[ttk.Button]
+    layer_rows: list[tuple[ttk.Frame, tk.StringVar, tk.StringVar]]
+    events: SimpleQueue[tuple[str, Any]]
+
     DEFAULT_FONT_SIZE = 13
 
-    def __init__(self, root):
+    def __init__(self, root: tk.Tk) -> None:
         self.root = root
         root.title("Viewpoint Workstation")
         root.minsize(960, 660)
@@ -104,24 +163,25 @@ class Workstation:
         root.after(40, self.tick)
         root.after(600, self.poll_feedback)
 
-    def set_fonts(self):
+    def set_fonts(self) -> None:
         family = sim_ui._configure_theme(self.root, ttk, font_size=self.font_size)
         tkfont.nametofont("TkDefaultFont", root=self.root).configure(family=family, size=self.font_size)
         tkfont.nametofont("TkTextFont", root=self.root).configure(family=family, size=self.font_size)
         tkfont.nametofont("TkFixedFont", root=self.root).configure(size=self.font_size)
 
-    def resize_text(self, event):
+    def resize_text(self, event: tk.Event[tk.Misc]) -> str:
         if event.keysym == "0":
             self.font_size = self.DEFAULT_FONT_SIZE
         else:
             step = -1 if event.keysym == "minus" else 1
             self.font_size = max(11, min(17, self.font_size + step))
         self.set_fonts()
-        self.body.sashpos(0, 490 + 20 * (self.font_size - self.DEFAULT_FONT_SIZE))
+        sash: Callable[[int, int], object] = self.body.sashpos
+        sash(0, 490 + 20 * (self.font_size - self.DEFAULT_FONT_SIZE))
         self.cloud.draw()
         return "break"
 
-    def add_layer(self, height=450, count=8):
+    def add_layer(self, height: float = 450, count: int = 8) -> None:
         row = form_row(self.layers)
         values = tk.StringVar(value=str(height)), tk.StringVar(value=str(count))
         self.layer_rows.append((row, *values))
@@ -130,17 +190,17 @@ class Workstation:
             value.trace_add("write", lambda *_: self._invalidate())
         self._invalidate()
 
-    def remove_layer(self):
+    def remove_layer(self) -> None:
         if len(self.layer_rows) > 1:
             self.layer_rows.pop()[0].destroy()
             self._invalidate()
 
-    def error(self, error):
+    def error(self, error: object) -> None:
         self.status.set(str(error))
         details = "\n".join([str(error), *getattr(error, "__notes__", ())])
         messagebox.showerror("Viewpoint Workstation", details, parent=self.root)
 
-    def worker(self, task, done, text):
+    def worker(self, task: Callable[[], Any], done: Callable[[Any], object] | None, text: str) -> None:
         if self.future is not None or self.closing:
             return
         self.cancel.clear()
@@ -149,7 +209,7 @@ class Workstation:
         self.done = done
         self.refresh()
 
-    def tick(self):
+    def tick(self) -> None:
         try:
             while True:
                 event, value = self.events.get_nowait()
@@ -186,7 +246,7 @@ class Workstation:
             return
         self.root.after(40, self.tick)
 
-    def refresh(self):
+    def refresh(self) -> None:
         connected = self.robot is not None
         idle = self.future is None
         self.link_button.configure(
@@ -201,8 +261,12 @@ class Workstation:
         self.run_button.configure(state="normal" if idle and connected and self.plan else "disabled")
         self.stop_button.configure(state="normal" if not idle else "disabled")
 
-    def choose_config(self):
-        path = filedialog.askopenfilename(parent=self.root.grab_current() or self.root, filetypes=[("JSON", "*.json")])
+    def _dialog_parent(self) -> tk.Misc | None:
+        current: Callable[[], tk.Misc | None] = self.root.grab_current
+        return current()
+
+    def choose_config(self) -> None:
+        path = filedialog.askopenfilename(parent=self._dialog_parent() or self.root, filetypes=[("JSON", "*.json")])
         if path:
             try:
                 config = workstation.read_robot_config(path)
@@ -214,7 +278,7 @@ class Workstation:
             self.fill_robot_fields()
             self.status.set(f"Loaded robot settings  /  {Path(path).name}")
 
-    def fill_robot_fields(self):
+    def fill_robot_fields(self) -> None:
         fields = {"host": self.host, "speed": self.speed, "axes": self.axes, **self.robot_options}
         for key, variable in fields.items():
             value = self.robot_config.get(key)
@@ -222,7 +286,7 @@ class Workstation:
                 value = getattr(workstation.Settings, key)
             variable.set("" if value is None else str(value))
 
-    def robot_values(self):
+    def robot_values(self) -> Record:
         speed = self.speed.get().strip()
         values = dict(
             self.robot_config,
@@ -238,7 +302,7 @@ class Workstation:
             workstation.Settings.from_mapping(values)
         return values
 
-    def save_settings(self):
+    def save_settings(self) -> None:
         if self.future is not None:
             return
         try:
@@ -262,7 +326,7 @@ class Workstation:
             return
         self.status.set("Workstation settings saved")
 
-    def settings_window(self, title):
+    def settings_window(self, title: str) -> tuple[tk.Toplevel, ttk.Frame]:
         window = tk.Toplevel(self.root, bg=sim_ui.BACKGROUND)
         window.title(title)
         window.transient(self.root)
@@ -271,7 +335,7 @@ class Workstation:
         window.grab_set()
         return window, content
 
-    def edit_robot_options(self):
+    def edit_robot_options(self) -> None:
         if self.robot is not None or self.future is not None:
             return
         window, content = self.settings_window("Robot options")
@@ -284,8 +348,8 @@ class Workstation:
             field(content, label, self.robot_options[key])
         button(form_row(content), "Done", window.destroy, primary=True)
 
-    def load_robot_matrix(self, key):
-        path = filedialog.askopenfilename(parent=self.root.grab_current() or self.root, filetypes=MATRIX_FILES)
+    def load_robot_matrix(self, key: str) -> None:
+        path = filedialog.askopenfilename(parent=self._dialog_parent() or self.root, filetypes=MATRIX_FILES)
         if path:
             try:
                 self.robot_config[key] = workstation.read_transform_file(path, key).tolist()
@@ -294,10 +358,12 @@ class Workstation:
                 return
             self.status.set(f"Loaded {key}  /  {Path(path).name}")
 
-    def toggle_robot(self):
+    def toggle_robot(self) -> None:
         if self.future is not None:
             return
         if self.robot is not None:
+            if self.connection is None:
+                raise RuntimeError("Missing robot connection")
             self.worker(partial(self.connection.__exit__, None, None, None), self.disconnected, "Disconnecting")
             return
         try:
@@ -307,14 +373,14 @@ class Workstation:
             return
         self.worker(partial(_open_robot, settings), self.connected, "Connecting to RoboFlow")
 
-    def connected(self, link):
+    def connected(self, link: tuple[AbstractContextManager[Robot], Robot, FloatArray]) -> None:
         self.connection, self.robot, joints = link
         self.status.set(f"Connected  /  {self.robot.settings.host}")
-        self.views.select(self.robot_tab)
+        _select(self.views, self.robot_tab)
         self.show_joints(joints)
         self.render_pose_list()
 
-    def disconnected(self, _):
+    def disconnected(self, _: object) -> None:
         self.connection = self.robot = None
         self.status.set("Offline")
         if self.cloud.scene is not None and self.cloud.scene.camera is not None:
@@ -326,12 +392,12 @@ class Workstation:
             self.world = None
         self.model_view.image.configure(image="", text="Connect the robot to display joint feedback")
 
-    def poll_feedback(self):
+    def poll_feedback(self) -> None:
         if self.robot is not None and self.future is None and self.feedback is None and not self.closing:
             self.feedback = self.executor.submit(self.robot.read_joints)
         self.root.after(600, self.poll_feedback)
 
-    def show_joints(self, joints):
+    def show_joints(self, joints: FloatArray) -> None:
         if self.closing:
             return
         if self.world is None:
@@ -358,29 +424,35 @@ class Workstation:
         self.world.set_q(np.deg2rad(joints))
         self.model_view.sync(force=True)
 
-    def show_image(self, value):
+    def show_image(self, value: tuple[np.typing.NDArray[np.uint8], str]) -> None:
         pixels, caption = value
         self.camera_view.show(Image.fromarray(pixels), caption)
 
-    def read_tcp(self):
+    def read_tcp(self) -> None:
         if self.future is not None or self.robot is None:
             return
         robot = self.robot
 
-        def read():
+        def read() -> list[float]:
             settings = robot.settings
             flange = robot.read_flange()
-            return workstation.matrix_to_euler_pose(
+            pose: list[float] = workstation.matrix_to_euler_pose(
                 settings.T_base_B @ flange @ settings.T_F_tcp, axes=settings.axes, length_unit="mm", angle_unit="deg"
             )
 
+            return pose
+
+        def display_pose(pose: list[float]) -> None:
+            self.tcp.set(" ".join(f"{v:.3f}" for v in pose))
+            self.status.set("TCP pose read")
+
         self.worker(
             read,
-            lambda pose: (self.tcp.set(" ".join(f"{v:.3f}" for v in pose)), self.status.set("TCP pose read")),
+            display_pose,
             "Reading TCP pose",
         )
 
-    def move_tcp(self):
+    def move_tcp(self) -> None:
         if self.future is not None or self.robot is None:
             return
         try:
@@ -400,19 +472,19 @@ class Workstation:
         )
 
     @staticmethod
-    def vector(value, n):
+    def vector(value: str, n: int) -> list[float]:
         numbers = [float(word) for word in value.replace(",", " ").split()]
         if len(numbers) != n or not np.isfinite(numbers).all():
             raise ValueError(f"Enter {n} finite values")
         return numbers
 
-    def camera_serial(self):
+    def camera_serial(self) -> str | None:
         serial = self.serial.get().strip()
         if not serial:
             raise ValueError("Enter the RealSense serial number")
         return serial
 
-    def load_hand_eye(self):
+    def load_hand_eye(self) -> None:
         if self.future is not None:
             return
         path = filedialog.askopenfilename(parent=self.root, filetypes=MATRIX_FILES)
@@ -428,25 +500,25 @@ class Workstation:
         self._invalidate()
         self.status.set(f"Saved camera.T_FC  /  {Path(path).name}")
 
-    def entered_intrinsics(self):
+    def entered_intrinsics(self) -> Record:
         rgb = {
             key: workstation.entered_number(value.get(), f"RGB {key} in Settings → Camera options")
             for key, value in self.intrinsics.items()
         }
-        return workstation.checked_intrinsics(rgb)
+        return dict(workstation.checked_intrinsics(rgb))
 
-    def entered_depth_range(self):
+    def entered_depth_range(self) -> list[float]:
         values = [
             workstation.entered_number(variable.get(), f"{label} depth (mm) in Settings → Camera options")
             for label, variable in zip(("Near", "Far"), self.depth_limits, strict=False)
         ]
-        return workstation.checked_depth_range(values)
+        return list(workstation.checked_depth_range(values))
 
-    def detect_camera(self):
+    def detect_camera(self) -> None:
         if self.future is not None:
             return
 
-        def apply(result):
+        def apply(result: tuple[str, Record]) -> None:
             serial, intrinsics = result
             if self.serial.get().strip() != serial:
                 self.serial.set(serial)
@@ -456,7 +528,7 @@ class Workstation:
 
         self.worker(partial(workstation.read_camera_setup, self.serial.get().strip()), apply, "Reading RealSense")
 
-    def edit_camera_options(self):
+    def edit_camera_options(self) -> None:
         if self.future is not None:
             return
         window, content = self.settings_window("Camera options")
@@ -471,7 +543,7 @@ class Workstation:
             field(row, label, limit, compact=True)
         button(form_row(content), "Done", window.destroy, primary=True)
 
-    def load_cloud(self):
+    def load_cloud(self) -> None:
         if self.future is not None:
             return
         unit = self.cloud_unit.get()
@@ -486,7 +558,7 @@ class Workstation:
                 "Reading point cloud",
             )
 
-    def load_cloud_transform(self):
+    def load_cloud_transform(self) -> None:
         if self.future is not None:
             return
         path = filedialog.askopenfilename(parent=self.root, filetypes=MATRIX_FILES)
@@ -498,11 +570,11 @@ class Workstation:
                 return
             self.status.set("T_B_cloud loaded for the next point-cloud import")
 
-    def clear_cloud_transform(self):
+    def clear_cloud_transform(self) -> None:
         self.cloud_transform = None
         self.status.set("Next point cloud will be read in workcell B")
 
-    def show_scene(self, scene, *, title):
+    def show_scene(self, scene: CloudScene, *, title: str) -> None:
         self.tray_z.set("")
         self.cloud.load(scene)
         self.tray_height_entry.configure(state="disabled")
@@ -514,7 +586,7 @@ class Workstation:
         self.show_orbit()
         self.status.set(f"{title}  /  {len(scene.xyz_mm):,} points")
 
-    def capture_scene(self):
+    def capture_scene(self) -> None:
         if self.future is not None or self.robot is None:
             return
         try:
@@ -523,7 +595,7 @@ class Workstation:
             self.error(error)
             return
 
-        def accept(scene):
+        def accept(scene: CloudScene) -> None:
             if self.serial.get().strip() != serial:
                 self.status.set("Camera changed during capture. Capture the workcell again.")
                 return
@@ -532,13 +604,13 @@ class Workstation:
         self._clear_scene()
         self.worker(partial(workstation.capture_scene, self.robot, serial), accept, "Capturing workcell point cloud")
 
-    def preview_cloud(self):
+    def preview_cloud(self) -> None:
         if self.future is not None or self.closing:
             return
         robot = self.robot
         preview = CloudPreview(self.root, self.cancel, camera_frame=robot is None)
 
-        def finished(error):
+        def finished(error: Exception | None) -> None:
             was_open = preview.window.winfo_exists()
             preview.close()
             if self.closing:
@@ -552,7 +624,7 @@ class Workstation:
             partial(preview.stream, robot, self.serial.get().strip()), finished, "RealSense point cloud preview"
         )
 
-    def save_cloud(self):
+    def save_cloud(self) -> None:
         scene = self.cloud.scene
         if scene is None:
             self.error("Capture the workcell first")
@@ -573,23 +645,23 @@ class Workstation:
             except OSError as error:
                 self.error(error)
 
-    def _camera_changed(self):
+    def _camera_changed(self) -> None:
         if self.cloud.scene is not None and self.cloud.scene.camera is not None:
             self._clear_scene()
 
-    def _clear_scene(self):
+    def _clear_scene(self) -> None:
         self.cloud.clear()
         self.tray_height_entry.configure(state="disabled")
         self.scene_size.set("")
         self._invalidate()
 
-    def scene_tab_changed(self, _event):
-        if self.steps.select() != self.scene_step and self.cloud.mode is not None:
+    def scene_tab_changed(self, _event: tk.Event[tk.Misc]) -> None:
+        if _select(self.steps) != self.scene_step and self.cloud.mode is not None:
             self.cloud.tool(None)
             self.tray_height_entry.configure(state="disabled")
 
-    def select_tool(self, tool, axis, *, new_box=False):
-        if self.steps.select() != self.scene_step:
+    def select_tool(self, tool: str, axis: int, *, new_box: bool = False) -> None:
+        if _select(self.steps) != self.scene_step:
             return
         if self.cloud.scene is None:
             self.status.set("Import or capture a point cloud first")
@@ -598,28 +670,28 @@ class Workstation:
         self.cloud.tool(tool, new_box=new_box)
         self.tray_height_entry.configure(state="normal" if tool == "height" else "disabled")
 
-    def select_box(self, region):
+    def select_box(self, region: str) -> None:
         self.select_tool(region, 1, new_box=getattr(self.cloud, region) is None)
 
-    def redraw_box(self):
+    def redraw_box(self) -> None:
         region = self.cloud.mode
         if region not in ("food", "tray"):
             self.status.set("Select Food box or Tray box first")
             return
         self.select_tool(region, 1, new_box=True)
 
-    def show_orbit(self):
+    def show_orbit(self) -> None:
         self.show_cloud_axis(None)
 
-    def show_cloud_axis(self, axis):
-        self.views.select(self.cloud_tab)
+    def show_cloud_axis(self, axis: int | None) -> None:
+        _select(self.views, self.cloud_tab)
         self.cloud.view(axis)
 
-    def fit_scene_view(self):
-        self.views.select(self.cloud_tab)
+    def fit_scene_view(self) -> None:
+        _select(self.views, self.cloud_tab)
         self.cloud.reset_view()
 
-    def edit_sampling(self):
+    def edit_sampling(self) -> None:
         if self.sampling_window is not None and self.sampling_window.winfo_exists():
             self.sampling_window.lift()
             return
@@ -633,7 +705,7 @@ class Workstation:
         note(content, "Leave blank to use the tray bounds and the planner configuration defaults.")
         button(form_row(content), "Done", window.destroy, primary=True)
 
-    def sampling_options(self):
+    def sampling_options(self) -> Record:
         overrides = {}
         for key, variable in self.sampling_fields.items():
             text = variable.get().strip()
@@ -649,7 +721,7 @@ class Workstation:
                 overrides[key] = workstation.entered_number(text, workstation.SAMPLING_FIELDS[key], convert)
         return overrides
 
-    def entered_layers(self):
+    def entered_layers(self) -> list[tuple[float, int]]:
         if not self.layer_rows:
             raise ValueError("Add at least one sampling layer")
         layers = []
@@ -665,13 +737,13 @@ class Workstation:
             layers.append((height, count))
         return layers
 
-    def roi_changed(self, region):
+    def roi_changed(self, region: str) -> None:
         if region == "tray_z":
             self.tray_z.set(f"{self.cloud.tray_z:.2f}")
         else:
             self._invalidate()
 
-    def tray_height_changed(self, *_):
+    def tray_height_changed(self, *_: object) -> None:
         try:
             height = float(self.tray_z.get())
         except ValueError:
@@ -680,7 +752,7 @@ class Workstation:
         self._invalidate()
         self.cloud.draw()
 
-    def _invalidate(self):
+    def _invalidate(self) -> None:
         self.plan = None
         self.plan_status.set("Generate poses after setting both regions and the sampling layers.")
         if hasattr(self, "targets"):
@@ -690,19 +762,19 @@ class Workstation:
         if hasattr(self, "stop_button"):
             self.refresh()
 
-    def planning_tray_height(self):
+    def planning_tray_height(self) -> float | None:
         try:
-            return workstation.entered_number(self.tray_z.get(), "Tray surface Z (mm)")
+            return float(workstation.entered_number(self.tray_z.get(), "Tray surface Z (mm)"))
         except ValueError as error:
             message = f"{error}. Use Scene → Pick tray Z to click the tray surface or type its height."
-            self.steps.select(self.scene_step)
+            _select(self.steps, self.scene_step)
             self.show_cloud_axis(2)
             self.plan_status.set(message)
             self.error(message)
             self.root.after_idle(self.pick_tray_button.focus_set)
             return None
 
-    def plan_views(self):
+    def plan_views(self) -> None:
         if self.future is not None:
             return
         self._invalidate()
@@ -737,7 +809,7 @@ class Workstation:
             self.plan_status.set(str(error))
             self.error(error)
 
-    def render_pose_list(self):
+    def render_pose_list(self) -> None:
         self.targets.delete(0, "end")
         if self.plan is None:
             return
@@ -752,14 +824,15 @@ class Workstation:
             )
             self.targets.insert("end", f"{point.id}   " + "  ".join(f"{v:7.1f}" for v in pose))
 
-    def highlight_pose(self, _event):
-        selection = self.targets.curselection()
+    def highlight_pose(self, _event: tk.Event[tk.Misc]) -> None:
+        selected: Callable[[], tuple[int, ...]] = self.targets.curselection
+        selection = selected()
         self.cloud.highlight(selection[0] if selection else None)
 
-    def publish(self, name, value):
+    def publish(self, name: str, value: object) -> None:
         self.events.put((name, value))
 
-    def run(self):
+    def run(self) -> None:
         if self.future is not None or self.robot is None or self.plan is None:
             return
         raw, points, counts = self.plan
@@ -781,7 +854,7 @@ class Workstation:
             parent=self.root,
         ):
             return
-        self.views.select(self.image_tab)
+        _select(self.views, self.image_tab)
         self.worker(
             partial(
                 workstation.collect,
@@ -799,18 +872,18 @@ class Workstation:
             "Acquiring RGB-D images",
         )
 
-    def request_stop(self):
+    def request_stop(self) -> None:
         self.cancel.set()
         self.status.set("Stop requested")
 
-    def close(self):
+    def close(self) -> None:
         if self.future is not None or self.feedback is not None:
             self.request_stop()
             self.closing = True
             return
         self.finish_close()
 
-    def finish_close(self):
+    def finish_close(self) -> None:
         if self.connection is not None:
             self.connection.__exit__(None, None, None)
         self.executor.shutdown(wait=False)
@@ -820,7 +893,7 @@ class Workstation:
         self.root.destroy()
 
 
-def main():
+def main() -> int:
     try:
         root = tk.Tk()
     except tk.TclError as error:

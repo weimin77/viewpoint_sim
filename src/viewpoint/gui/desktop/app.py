@@ -1,7 +1,10 @@
 """Single-window MuJoCo acquisition, playback and camera preview."""
 
+from __future__ import annotations
+
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PIL import Image
 
@@ -17,13 +20,36 @@ from .widgets import (
     _configure_theme,
 )
 
+if TYPE_CHECKING:
+    import tkinter as tk
+    from collections.abc import Callable
+    from types import ModuleType
+
+    import numpy as np
+    from numpy.typing import NDArray
+
+    FloatArray = NDArray[np.float64]
+    from typing import Any
+
+    Record = dict[str, Any]
+
 
 class JobCancelled(KeyboardInterrupt):
     """Unwind a desktop job when its windows are closed or Stop is pressed."""
 
 
 class SimulationDesktop:
-    def __init__(self, root, tk, ttk, filedialog, *, config, result, speed):
+    def __init__(
+        self,
+        root: tk.Tk,
+        tk: ModuleType,
+        ttk: ModuleType,
+        filedialog: ModuleType,
+        *,
+        config: str | Path | None,
+        result: str | Path,
+        speed: float,
+    ) -> None:
         self.root, self.dialog = root, filedialog
         self.speed = speed
         self.busy = self.stopped = self.closing = False
@@ -100,27 +126,27 @@ class SimulationDesktop:
         status_label.pack(side="left", fill="x", expand=True)
         footer.bind("<Configure>", lambda event: status_label.configure(wraplength=max(100, event.width - 24)))
 
-    def _set_status(self, message, color=ACCENT):
+    def _set_status(self, message: str, color: str = ACCENT) -> None:
         self.status.set(message)
         self.status_indicator.itemconfigure(self.status_dot, fill=color)
 
-    def choose_config(self):
+    def choose_config(self) -> None:
         path = self.dialog.askopenfilename(parent=self.root, filetypes=[("JSON", "*.json")])
         if path:
             self.config.set(path)
             if not self.busy:
                 self.render_home()
 
-    def choose_directory(self, variable):
+    def choose_directory(self, variable: tk.StringVar) -> None:
         path = self.dialog.askdirectory(parent=self.root, mustexist=False)
         if path:
             variable.set(path)
 
-    def stop(self):
+    def stop(self) -> None:
         self.stopped = True
         self._set_status("Stopping...", MUTED)
 
-    def close(self):
+    def close(self) -> None:
         if self.busy:
             self.closing = True
             self.stop()
@@ -128,14 +154,14 @@ class SimulationDesktop:
             self.scene.close()
             self.root.destroy()
 
-    def poll(self):
+    def poll(self) -> None:
         # MuJoCo and Tk stay on the main thread. Pump events between samples
         # and during visual motion so buttons can cancel the active job.
         self.root.update()
         if self.stopped:
             raise JobCancelled()
 
-    def _perform(self, operation, status):
+    def _perform(self, operation: Callable[[], str], status: str) -> None:
         if self.busy:
             return
         self.busy, self.stopped = True, False
@@ -161,7 +187,7 @@ class SimulationDesktop:
                 self.replay_button.configure(state="normal")
                 self.stop_button.configure(state="disabled")
 
-    def render_home(self):
+    def render_home(self) -> None:
         load_config = service("simulation").load_config
         World = service("simulation").World
 
@@ -173,19 +199,19 @@ class SimulationDesktop:
         except Exception as exc:
             self._set_status(f"Unable to display workcell - {exc}", ERROR)
 
-    def start_capture(self):
+    def start_capture(self) -> None:
         config = self.config.get().strip() or None
         output = self.output.get().strip()
         folder = Path(output) if output else Path("outputs") / datetime.now().strftime("desktop_%Y%m%d_%H%M%S_%f")
 
-        def acquire():
+        def acquire() -> str:
             load_config = service("simulation").load_config
             run = service("simulation").run
             World = service("simulation").World
 
             with World(load_config(config), gui=True, speed=self.speed, viewer_factory=self.scene.attach) as world:
 
-                def display(record, rgb):
+                def display(record: Record, rgb: FloatArray) -> None:
                     self.preview.show(Image.fromarray(rgb), f"Captured - {record['id']}")
                     self.scene.sync(force=True)
                     self._set_status(f"Capturing - {record['id']}")
@@ -199,7 +225,7 @@ class SimulationDesktop:
 
         self._perform(acquire, f"Capturing - {folder}")
 
-    def start_replay(self):
+    def start_replay(self) -> None:
         replay = service("simulation").replay
 
         result = self.result.get().strip()
@@ -208,8 +234,8 @@ class SimulationDesktop:
             return
         folder = Path(result)
 
-        def play():
-            def display(view):
+        def play() -> str:
+            def display(view: Record) -> None:
                 with Image.open(folder / view["id"] / "rgb.png") as image:
                     self.preview.show(image, f"Replay - {view['id']}")
                 self.scene.sync(force=True)
@@ -231,7 +257,7 @@ class SimulationDesktop:
         self._perform(play, f"Replaying - {folder}")
 
 
-def launch(*, config=None, result="outputs/demo", speed=4.0):
+def launch(*, config: str | Path | None = None, result: str | Path = "outputs/demo", speed: float = 4.0) -> int:
     try:
         import tkinter as tk
         from tkinter import filedialog, ttk

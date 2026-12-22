@@ -218,6 +218,28 @@ def test_bootstrap_decision_rules(tmp_path: Path) -> None:
     assert upstream["decisions"]["bootstrap"] is False
 
 
+def test_release_publishing_legs_default_github_on_pypi_off(tmp_path: Path) -> None:
+    import meta
+
+    root = _minimal_root(tmp_path)
+    config = meta.load_config(root)
+    assert config["release"] == {
+        "platforms": ["linux", "windows", "macos"],
+        "github": True,
+        "pypi": False,
+    }
+    pyproject = root / "pyproject.toml"
+    base = pyproject.read_text(encoding="utf-8")
+    pyproject.write_text(base + "\n[tool.pyseed.release]\ngithub = true\npypi = true\n", encoding="utf-8")
+    assert meta.load_config(root)["release"]["pypi"] is True
+    pyproject.write_text(base + "\n[tool.pyseed.release]\ngithub = false\npypi = true\n", encoding="utf-8")
+    with pytest.raises(meta.ConfigError, match=r"release\.github"):
+        meta.load_config(root)
+    pyproject.write_text(base + '\n[tool.pyseed.release]\ngithub = true\npypi = "yes"\n', encoding="utf-8")
+    with pytest.raises(meta.ConfigError, match=r"release\.pypi"):
+        meta.load_config(root)
+
+
 def test_release_version_updates_only_project_version(tmp_path: Path) -> None:
     import release_version
 

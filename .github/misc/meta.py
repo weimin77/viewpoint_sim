@@ -439,9 +439,10 @@ def validate_config(pyproject: dict[str, Any], root: Path = ROOT) -> dict[str, A
             _err(messages, f"tool.pyseed.gui.desktop=true requires src/{import_name}/gui/desktop/")
     if web:
         # The standard-library interface needs only the renderer and image codec.
-        stdlib_ui = (project.get("scripts") or {}).get("viewpoint-web") == (
-            "viewpoint.gui.web.app:serve"
-        ) and {"mujoco", "pillow"} <= set(web_deps)
+        stdlib_ui = (project.get("scripts") or {}).get("viewpoint-web") == ("viewpoint.gui.web.app:serve") and {
+            "mujoco",
+            "pillow",
+        } <= set(web_deps)
         if not stdlib_ui and ("streamlit" not in web_deps):
             _err(
                 messages,
@@ -462,6 +463,22 @@ def validate_config(pyproject: dict[str, Any], root: Path = ROOT) -> dict[str, A
             f"tool.pyseed.release.platforms: expected non-empty subset of {', '.join(PLATFORMS)}",
         )
         platforms = list(PLATFORMS)
+    github_release = release_tbl.get("github", True)
+    if not isinstance(github_release, bool):
+        _err(messages, "tool.pyseed.release.github: expected boolean")
+        github_release = True
+    elif not github_release:
+        _err(
+            messages,
+            "tool.pyseed.release.github: GitHub Release is the mandatory publishing leg and cannot be disabled",
+        )
+    pypi_release = release_tbl.get("pypi", False)
+    if not isinstance(pypi_release, bool):
+        _err(messages, "tool.pyseed.release.pypi: expected boolean")
+        pypi_release = False
+    for key in release_tbl:
+        if key not in {"platforms", "github", "pypi"}:
+            _err(messages, f"tool.pyseed.release.{key}: unknown key")
 
     # import/umbrella budget
     imports_tbl = seed.get("imports", {})
@@ -543,7 +560,7 @@ def validate_config(pyproject: dict[str, Any], root: Path = ROOT) -> dict[str, A
             "targets": targets,
         },
         "gui": {"desktop": desktop, "web": web},
-        "release": {"platforms": platforms},
+        "release": {"platforms": platforms, "github": github_release, "pypi": pypi_release},
         "workflow_triggers": triggers,
     }
 

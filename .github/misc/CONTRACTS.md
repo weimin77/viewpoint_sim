@@ -32,6 +32,8 @@ instantiation flips it to `false` and renames `src/pyseed/` to `src/<import_name
 | `interop.backend` / `interop.targets` | SWIG (or registered equivalent) external-API targets (`csharp`, `java`, `lua`, `ruby`, `go`; unknown/assembly targets rejected); requires a C ABI source under `foreign.extensions`; interface example `_native/swig/_api.i`; empty = disabled |
 | `gui.desktop` / `gui.web` | independent optional GUI toggles; `desktop` = `PySide6-Essentials` + pyqtgraph only (install the `PySide6` namespace, not full Addons); `web` = Streamlit only in a container; both false by default. When enabled they require matching extras and `[project.scripts]` entries; enabled GUI sources are included in the wheel while installers/containers remain separate artifacts, and sources under `gui/{desktop,web}/` must stay independent of core (`gates.py gui-contract`). Desktop packages carry `licenses/` (project license, LGPL/GPL texts, dependency notices/source offer); MSI uses WixUI_InstallDir (license + path), DMG embeds a productbuild PKG wizard (license + destination), deb stays fixed-path/non-interactive with `/usr/share/doc/<pkg>/copyright` |
 | `release.platforms` | target platforms for the headless wheel matrix and the `:art:` desktop package matrix (default `linux`, `windows`, `macos`); web remains Linux-only |
+| `release.github` | mandatory GitHub Release publishing leg (boolean, default `true`); `false` fails config because semantic-release always creates the tag and GitHub Release |
+| `release.pypi` | optional PyPI Trusted Publishing leg (boolean, default `false`); the `publish-pypi` job is skipped unless explicitly set to `true` |
 | `workflow_triggers.*` | standing permission switches for CI pipelines (`build`, `tests`, `docs`, `security_scan`, `release`, `gui_package`); commit emoji supply intent; single-token canonical mapping lives in `.github/misc/gitmoji.json` |
 
 Unknown or malformed values fail loudly (`python .github/misc/gates.py config` / `metadata`).
@@ -93,11 +95,13 @@ reusable workflow is called by the orchestrator, every orchestrator job appears 
 `needs` and `RESULTS`, and trigger mapping/`metadata-controller.yml` outputs stay consistent.
 `template-bootstrap.yml` and `gui-package.yml` are reusable workflows called as orchestrator
 jobs. The dashboard renders `bootstrap`, `gui_package`, `cancelled` (not a failure) and all
-selected/skipped lines. `:art:` GUI packaging is additive: not PR shift-left, not a release
-blocker; desktop legs follow `release.platforms`, web uses Docker plus an optional Podman fifth
-leg controlled by repository variable `PYSEED_GUI_PODMAN=true`. When the docs switch is enabled,
-docs is forced and required for release verification; the full release and signing checklist
-lives in `docs/sphinx/source/reference/release-checklist.rst`.
+selected/skipped lines. Release publishing is split into a mandatory GitHub Release leg
+(`release.github = true`) and an optional PyPI leg (`release.pypi`, default `false`);
+`publish-pypi` is skipped unless explicitly enabled. `:art:` GUI packaging is additive: not PR
+shift-left, not a release blocker; desktop legs follow `release.platforms`, web uses Docker
+plus an optional Podman fifth leg controlled by repository variable `PYSEED_GUI_PODMAN=true`.
+When the docs switch is enabled, docs is forced and required for release verification; the full
+release and signing checklist lives in `docs/sphinx/source/reference/release-checklist.rst`.
 
 ## Documentation & Gallery contract
 

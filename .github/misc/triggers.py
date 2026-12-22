@@ -61,15 +61,17 @@ def _collect_scope_matches(messages: list[str]) -> tuple[dict[str, str], list[st
 
 
 def _event_payload(event_path: str | None = None) -> dict[str, object]:
-    path = event_path or os.environ.get("GITHUB_EVENT_PATH", "")
-    if path and Path(path).is_file():
-        try:
-            loaded = json.loads(Path(path).read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                return loaded
-        except (OSError, ValueError):
+    raw_path = event_path or os.environ.get("GITHUB_EVENT_PATH", "")
+    if not raw_path or any(char in raw_path for char in ("\x00", "\n", "\r")):
+        return {}
+    try:
+        payload_path = Path(raw_path).expanduser().resolve()
+        if not payload_path.is_file():
             return {}
-    return {}
+        loaded = json.loads(payload_path.read_text(encoding="utf-8"))
+    except (OSError, RuntimeError, ValueError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
 
 
 def _bootstrap_decision(

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import subprocess
 import sys
@@ -98,13 +99,34 @@ def _first_cython_target(repo: Path, import_name: str) -> str:
     return chosen.relative_to(repo).as_posix()
 
 
+def _with_cython_requirement(text: str) -> str:
+    """Insert Cython into [build-system].requires without matching a pinned setuptools spec."""
+    section = re.search(r"(?ms)^\[build-system\][ \t]*\n(.*?)(?=^\[|\Z)", text)
+    if section is None:
+        raise RuntimeError("pyproject.toml: [build-system] section not found")
+    block = section.group(0)
+    if re.search(r'(?mi)^[ \t]*"cython', block):
+        return text
+
+    def _insert(match: re.Match[str]) -> str:
+        indent = match.group(1)
+        return f'{indent}requires = [\n{indent}  "Cython>=3",'
+
+    updated, count = re.subn(r"(?m)^([ \t]*)requires[ \t]*=[ \t]*\[[ \t]*$", _insert, block, count=1)
+    if count != 1:
+        raise RuntimeError("pyproject.toml: [build-system].requires array not found")
+    return text[: section.start()] + updated + text[section.end() :]
+
+
 def _enable_cython_scope(repo: Path) -> None:
     config = meta.load_config(repo)
     target = _first_cython_target(repo, str(config["import_name"]))
     path = repo / "pyproject.toml"
     text = path.read_text(encoding="utf-8")
-    text = text.replace("scope = []", f'scope = ["{target}"]')
-    text = text.replace('requires = [\n  "setuptools>=68",', 'requires = [\n  "Cython>=3",\n  "setuptools>=68",')
+    if "scope = []" not in text:
+        raise RuntimeError("pyproject.toml: [tool.pyseed.cython].scope empty list not found")
+    text = text.replace("scope = []", f'scope = ["{target}"]', 1)
+    text = _with_cython_requirement(text)
     path.write_text(text, encoding="utf-8")
 
 
@@ -114,7 +136,6 @@ def _enable_foreign(repo: Path) -> None:
     prefix = f"src/{import_name}"
     path = repo / "pyproject.toml"
     text = path.read_text(encoding="utf-8")
-    text = text.replace('requires = [\n  "setuptools>=68",', 'requires = [\n  "Cython>=3",\n  "setuptools>=68",')
     replacement = "\n".join(
         [
             "extensions = [",
@@ -126,7 +147,10 @@ def _enable_foreign(repo: Path) -> None:
             "]",
         ]
     )
-    text = text.replace("extensions = []", replacement)
+    if "extensions = []" not in text:
+        raise RuntimeError("pyproject.toml: [tool.pyseed.foreign].extensions empty list not found")
+    text = text.replace("extensions = []", replacement, 1)
+    text = _with_cython_requirement(text)
     path.write_text(text, encoding="utf-8")
 
 
@@ -141,7 +165,6 @@ def _enable_nested_pyx(repo: Path) -> None:
     (nested / "_tiny.pyi").write_text("def cube(x: int) -> int: ...\n", encoding="utf-8")
     path = repo / "pyproject.toml"
     text = path.read_text(encoding="utf-8")
-    text = text.replace('requires = [\n  "setuptools>=68",', 'requires = [\n  "Cython>=3",\n  "setuptools>=68",')
     replacement = "\n".join(
         [
             "extensions = [",
@@ -150,7 +173,10 @@ def _enable_nested_pyx(repo: Path) -> None:
             "]",
         ]
     )
-    text = text.replace("extensions = []", replacement)
+    if "extensions = []" not in text:
+        raise RuntimeError("pyproject.toml: [tool.pyseed.foreign].extensions empty list not found")
+    text = text.replace("extensions = []", replacement, 1)
+    text = _with_cython_requirement(text)
     path.write_text(text, encoding="utf-8")
 
 

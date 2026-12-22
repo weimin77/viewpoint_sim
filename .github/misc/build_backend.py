@@ -489,7 +489,14 @@ def build_sdist(sdist_directory: str, config_settings: dict[str, Any] | None = N
             rel = path.relative_to(ROOT)
             # Only ship project sources. A worktree may also contain private captures and site settings.
             if rel.parts[0] not in {
-                "src", "tests", "docs", ".github", "pyproject.toml", "README.md", "LICENSE", "NOTICE"
+                "src",
+                "tests",
+                "docs",
+                ".github",
+                "pyproject.toml",
+                "README.md",
+                "LICENSE",
+                "NOTICE",
             }:
                 continue
             if path.name in {"robot_config.json", "workstation.local.json", "planning.local.json"}:

@@ -89,6 +89,9 @@ Project-owned configuration:
 1. Merge conventional commits to `main`.
 2. Include `(:package:):` in the commit message and ensure `[tool.pyseed].workflow_triggers.release`
    is enabled; required checks must be green.
-3. semantic-release updates `[project].version`, generates `CHANGELOG.md`, tags `vX.Y.Z` and
-   publishes the headless wheel (and sdist only when allowed by Cython encryption policy).
-   GUI artifacts are additive `:art:` outputs and never block release.
+3. semantic-release updates `[project].version`, generates `CHANGELOG.md`, tags `vX.Y.Z`
+   and creates the mandatory GitHub Release (`[tool.pyseed.release].github = true`).
+   PyPI publishing is optional and off by default (`pypi = false`); set `pypi = true`
+   explicitly, with a configured Trusted Publisher, to publish the headless wheel (and
+   sdist only when allowed by Cython encryption policy). GUI artifacts are additive
+   `:art:` outputs and never block release.

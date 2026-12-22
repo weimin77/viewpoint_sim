@@ -7,6 +7,7 @@ permissions:
   contents: read
 
 jobs:
+  # Publishing leg 1 (mandatory): semantic-release creates the release commit, tag and GitHub Release.
   release:
     runs-on: ubuntu-latest
     permissions:
@@ -15,15 +16,25 @@ jobs:
       pull-requests: read
     outputs:
       published: ${{ steps.release.outputs.published }}
+      pypi: ${{ steps.legs.outputs.pypi }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: true
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - name: Read release publishing legs
+        id: legs
+        run: |
+          github_leg="$(python .github/misc/meta.py release.github)"
+          if [ "$github_leg" != "true" ]; then
+            echo "::error::GitHub Release is the mandatory publishing leg (tool.pyseed.release.github must be true)"
+            exit 1
+          fi
+          echo "pypi=$(python .github/misc/meta.py release.pypi)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -46,20 +57,21 @@ jobs:
       - name: Verify release commit and tag contract
         run: python .github/misc/release_check.py --verify-head
 
+  # Publishing leg 2 (optional, opt-in): skipped unless [tool.pyseed.release].pypi = true.
   publish-pypi:
     needs: release
-    if: needs.release.outputs.published == 'true'
+    if: needs.release.outputs.published == 'true' && needs.release.outputs.pypi == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Build headless distribution according to pyproject policy
@@ -68,6 +80,6 @@ jobs:
           python .github/misc/build_dist.py --outdir dist
           python -m twine check --strict dist/*
       - name: Publish headless wheel via PyPI Trusted Publishing (OIDC)
-        uses: pypa/gh-action-pypi-publish@ec4db0b4ddc65acdf4bff5fa45ac92d78b56bdf0 # v1.9.0
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist/

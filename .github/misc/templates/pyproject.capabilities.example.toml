@@ -25,6 +25,11 @@
 #     module = "<import_name>_api", namespace = "Example", output = "<package>-api" },
 # ]
 
+# --- Release publishing legs (GitHub Release is mandatory; PyPI is opt-in) ---
+# [tool.pyseed.release]
+# github = true   # mandatory GitHub Release leg; must stay true
+# pypi = false    # optional PyPI Trusted Publishing leg; enable explicitly
+
 # --- Desktop and web GUI legs (enable the extras/scripts together with gui flags) ---
 # [project.optional-dependencies]
 # desktop = ["PySide6-Essentials", "pyqtgraph"]

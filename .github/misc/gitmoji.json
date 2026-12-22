@@ -18,7 +18,8 @@
       "deps-dev"
     ],
     "build": [
-      "deps"
+      "deps",
+      "deps-dev"
     ]
   }
 }

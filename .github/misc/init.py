@@ -27,6 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 MISC = Path(__file__).resolve().parent
 ROOT = MISC.parents[1]
@@ -167,6 +168,18 @@ def resolve_target(
     return normalized, import_name
 
 
+def _url_hostname(value: str) -> str:
+    """Return the lower-case hostname of a TOML-quoted or bare URL value."""
+    candidate = value.strip()
+    if len(candidate) >= 2 and candidate[0] == candidate[-1] and candidate[0] in {'"', "'"}:
+        candidate = candidate[1:-1]
+    try:
+        parsed = urlparse(candidate)
+    except ValueError:
+        return ""
+    return (parsed.hostname or "").lower()
+
+
 def _replace_module_tokens(text: str, old_import: str, new_import: str) -> str:
     text = text.replace(f"src/{old_import}", f"src/{new_import}")
     text = text.replace(f'"{old_import}/', f'"{new_import}/')
@@ -236,7 +249,7 @@ def _rewrite_pyproject(
                 out.append(f'{indent}{raw_key}{eq}[{{ name = "Project contributors" }}]{newline}')
                 continue
             if section == "project.urls":
-                if "github.com" in value or key in {"Homepage", "Repository", "Issues", "Changelog"}:
+                if _url_hostname(value) == "github.com" or key in {"Homepage", "Repository", "Issues", "Changelog"}:
                     if key == "Issues":
                         value = f'"{new_url}/issues"'
                     elif key == "Changelog":

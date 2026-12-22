@@ -16,9 +16,10 @@ Important invariants:
 - `[tool.pyseed].import_name` (or normalized `[project].name`) determines `src/<pkg>/`.
 - Capability switches: `coverage.all`, `imports.budget_ms`/`forbidden`, `cython.scope`,
   `foreign.extensions`, `interop.backend`/`targets`, `gui.desktop`/`web`,
-  `release.platforms`, and `workflow_triggers.*` (including `gui_package`). Full field
-  semantics and dependency rules live in `.github/misc/CONTRACTS.md`; the editor schema
-  is `.github/misc/pyproject.schema.json`.
+  `release.platforms`, `release.github`/`release.pypi` (GitHub Release mandatory/default;
+  PyPI opt-in/default off), and `workflow_triggers.*` (including `gui_package`). Full
+  field semantics and dependency rules live in `.github/misc/CONTRACTS.md`; the editor
+  schema is `.github/misc/pyproject.schema.json`.
 - `imports` is the lazy umbrella guard: `budget_ms` bounds the median `import <package>`
   time and `forbidden` lists third-party modules that must not load eagerly.
 - `release.platforms` drives both the headless wheel matrix and the `:art:` desktop

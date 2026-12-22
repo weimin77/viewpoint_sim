@@ -1310,9 +1310,17 @@ def _release_policy_problems(root: Path) -> list[str]:
             problems.append(f"package __version__ in {_rel(path, root)} duplicates the literal [project].version")
     if release_wf.is_file():
         text = release_wf.read_text(encoding="utf-8")
-        for needle in ("semantic-release", "release_check.py", "pypi-publish"):
+        for needle in (
+            "semantic-release",
+            "release_check.py",
+            "pypi-publish",
+            "release.github",
+            "release.pypi",
+        ):
             if needle not in text:
                 problems.append(f"semver-release.yml: missing required release step fragment {needle!r}")
+        if "needs.release.outputs.pypi == 'true'" not in text:
+            problems.append("semver-release.yml: publish-pypi must be gated by needs.release.outputs.pypi == 'true'")
     return problems
 
 
@@ -2578,13 +2586,22 @@ def _selftest_release_policy() -> int:
             encoding="utf-8",
         )
         (root / ".github/workflows/semver-release.yml").write_text(
-            "semantic-release release_check.py pypi-publish\n", encoding="utf-8"
+            "semantic-release release_check.py pypi-publish release.github release.pypi "
+            "needs.release.outputs.pypi == 'true'\n",
+            encoding="utf-8",
         )
         problems = _release_policy_problems(root)
         if not any("headerPattern mismatch" in item for item in problems):
             print(f"[selftest:release-policy] FAIL mismatch not caught: {problems}", file=sys.stderr)
             return 1
-        print("[selftest:release-policy] OK (headerPattern mismatch fails loudly)")
+        (root / ".github/workflows/semver-release.yml").write_text(
+            "semantic-release release_check.py pypi-publish release.github release.pypi\n", encoding="utf-8"
+        )
+        unguarded = _release_policy_problems(root)
+        if not any("publish-pypi must be gated" in item for item in unguarded):
+            print(f"[selftest:release-policy] FAIL unguarded publish was accepted: {unguarded}", file=sys.stderr)
+            return 1
+        print("[selftest:release-policy] OK (headerPattern mismatch and unguarded publish fail loudly)")
         return 0
     finally:
         shutil.rmtree(root, ignore_errors=True)

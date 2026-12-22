@@ -156,6 +156,17 @@
               "minItems": 1,
               "uniqueItems": true,
               "items": { "enum": ["linux", "windows", "macos"] }
+            },
+            "github": {
+              "type": "boolean",
+              "const": true,
+              "default": true,
+              "description": "Mandatory GitHub Release publishing leg; must remain true"
+            },
+            "pypi": {
+              "type": "boolean",
+              "default": false,
+              "description": "Optional PyPI Trusted Publishing leg; opt in explicitly"
             }
           }
         },

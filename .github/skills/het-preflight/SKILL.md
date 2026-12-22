@@ -19,8 +19,10 @@ Run and report in this order; stop at the first red item:
 6. `python .github/skills/_shared/skillkit/cli.py validate --strict` and
    `sync --check` (use `--require` when the view is committed)
 7. `python docs/build.py` (Ubuntu docs contract with copied logo/favicon assets) and confirm
-   release intent: `workflow_triggers.release = true`, required checks green, commit carries
-   `(:package:):`; `:art:` GUI packaging is additive and never required for release.
+   release intent: `workflow_triggers.release = true`, `release.github = true` (mandatory),
+   required checks green, commit carries `(:package:):`; `:art:` GUI packaging is additive
+   and never required for release. `release.pypi` defaults to `false`; enable it only on an
+   explicit user decision after configuring a PyPI Trusted Publisher.
 
 Never hand-edit `CHANGELOG.md` or `[project].version` for a release; semantic-release
 does both.

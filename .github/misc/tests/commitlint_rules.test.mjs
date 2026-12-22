@@ -31,6 +31,7 @@ test("accepts the tooling token and automation scopes", () => {
   assert.equal(accepted("chore", "release"), true);
   assert.equal(accepted("chore", "deps"), true);
   assert.equal(accepted("build", "deps"), true);
+  assert.equal(accepted("build", "deps-dev"), true);
 });
 
 test("rejects multiple tokens, unknown tokens and missing scope", () => {

@@ -16,7 +16,7 @@ Format: `<type>(:emoji:): <description>`.
   build, `:beer:` tests, `:book:` docs, `:shield:` security, `:package:` release, `:art:`
   gui_package. `:wrench:` is the single-token tooling token for bootstrap automation.
   Multiple tokens, unknown tokens and missing scopes are rejected. Automation scopes
-  `chore(release|deps|deps-dev)` and `build(deps)` remain allowed.
+  `chore(release|deps|deps-dev)` and `build(deps|deps-dev)` remain allowed.
 - The canonical mapping lives in `.github/misc/gitmoji.json`; see
   `.github/skills/_shared/gitmoji.md` for examples. Commitlint runs on PR titles and every
   PR commit; bot release commits `chore(release): ... [skip ci]` and merge commits are

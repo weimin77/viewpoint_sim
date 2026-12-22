@@ -142,8 +142,8 @@ warn_unused_ignores = false
 schema = 1
 is_template = false
 import_name = "viewpoint"
-scaffold = "0.1.0"
-template_repository = "zc0718/pyseed"
+scaffold = "0.1.2"
+template_repository = "HeT-FTI/pyseed"
 
 [tool.pyseed.coverage]
 all = 90.0
@@ -167,6 +167,8 @@ web = true
 
 [tool.pyseed.release]
 platforms = ["linux", "windows", "macos"]
+github = true
+pypi = false
 
 [tool.pyseed.workflow_triggers]
 build = true

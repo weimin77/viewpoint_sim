@@ -16,7 +16,7 @@ module.exports = {
       return [
         Boolean(scope) && (emojiScope || automation),
         'use <type>(:one-allowed-emoji:): <summary> or an allowed automation scope; ' +
-          `allowed tokens: ${[...EMOJI_TOKENS].sort().join(', ')}; ` +
+          `allowed tokens: ${[...EMOJI_TOKENS].sort((left, right) => left.localeCompare(right)).join(', ')}; ` +
           'see .github/skills/_shared/gitmoji.md and /het-commit',
       ];
     },

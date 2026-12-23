@@ -65,11 +65,12 @@
 +            "entry_points": dict(project.get("entry-points") or {}),
 --- a/.github/misc/tests/test_gui_capability.py
 +++ b/.github/misc/tests/test_gui_capability.py
-@@ -83,0 +84,6 @@
+@@ -83,0 +84,7 @@
 +            "outputs",
 +            "local",
 +            "real_robot_control",
 +            "real_viewpoint_planning",
++            "segment",
 +            "robot_config.json",
 +            "*.local.json",
 --- a/.github/workflows/ci-build-test.yml

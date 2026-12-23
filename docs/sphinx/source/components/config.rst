@@ -171,7 +171,9 @@ D405 分割配置
 - ``streams.color``\ ：彩色内参、畸变模型和系数；当前投影只接受
   ``inverse_brown_conrady`` 且系数非零的情况。
 - ``depth_to_color``\ ：深度到彩色的旋转和平移，投影时使用 SDK 约定的旋转矩阵。
-- ``segmentation``\ ：``depth_range_mm``\ 、``height_mm``\ 、``min_area_mm2``\ 。
+- ``segmentation``\ ：``depth_range_mm``\ 、``height_mm``\ 、``min_area_mm2``\ ，
+  以及可选的 ``height_low_mm``\ （滞后低阈值）、``grow_max_px``\ （低阈值区域最大扩展半径）、
+  ``refine_band_px``\ （GrabCut 边界带宽度）和 ``roi_xyxy``\ （像素 ROI 矩形，可为 null）。
   ``depth_range_mm`` 必须递增，``depth_scale_m`` 必须为正。
 
 完整算法和错误条件见 :doc:`segmentation`。

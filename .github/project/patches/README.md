@@ -1,6 +1,6 @@
 # Viewpoint template changes
 
-**Revision.** viewpoint.patch md5=c514def2
+**Revision.** viewpoint.patch md5=1a309cb0
 
 Apply to the pinned upstream files. Removal conditions are recorded in scaffold.json.
 

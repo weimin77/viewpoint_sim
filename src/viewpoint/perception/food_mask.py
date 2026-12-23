@@ -28,7 +28,24 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> Record:
     lo, hi = settings["depth_range_mm"]
     if not 0 < lo < hi or config["streams"]["depth"]["depth_scale_m"] <= 0:
         raise ValueError("请检查 depth_range_mm 和 depth_scale_m")
+    roi = settings.get("roi_xyxy")
+    if roi is not None and (not isinstance(roi, list) or len(roi) != 4):
+        raise ValueError("roi_xyxy 必须是四个像素坐标 [x0, y0, x1, y1]")
     return dict(config)
+
+
+def _roi_bounds(roi_xyxy: Sequence[float] | None, width: int, height: int) -> tuple[int, int, int, int]:
+    if roi_xyxy is None:
+        return 0, 0, width, height
+    values = np.asarray(roi_xyxy, dtype=np.float64)
+    if values.shape != (4,) or not np.isfinite(values).all():
+        raise ValueError("ROI 必须是四个有限像素坐标 [x0, y0, x1, y1]")
+    if not np.array_equal(values, np.floor(values)):
+        raise ValueError("ROI 坐标必须是整数像素")
+    x0, y0, x1, y1 = (int(value) for value in values)
+    if not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
+        raise ValueError("ROI 必须是图像范围内的有效矩形")
+    return x0, y0, x1, y1
 
 
 def fit_plane(points: FloatArray) -> tuple[FloatArray, float]:
@@ -67,6 +84,7 @@ def segment_depth(
     min_area_mm2: float | None = None,
     *,
     settings: Record | None = None,
+    roi_xyxy: Sequence[float] | None = None,
 ) -> tuple[NDArray[Any], FloatArray]:
     if settings is None:
         settings = load_config()["segmentation"]
@@ -80,6 +98,13 @@ def segment_depth(
         raise ValueError("需要与深度内参匹配的原始 uint16 深度图")
     if np.any(camera.get("coeffs", [])):
         raise ValueError("仅支持已校正的深度流")
+    height_low_mm = float(settings.get("height_low_mm", height_mm))
+    if not np.isfinite(height_low_mm) or height_low_mm <= 0:
+        raise ValueError("低高度阈值必须为正数")
+    height_low_mm = min(height_low_mm, height_mm)
+    grow_max_px = int(settings.get("grow_max_px", 0))
+    if grow_max_px < 0:
+        raise ValueError("grow_max_px 不能为负数")
     z = raw.astype(float) * (1000 * camera["depth_scale_m"])
     y, x = np.indices(z.shape)
     xyz = np.stack(((x - camera["ppx"]) * z / camera["fx"], (y - camera["ppy"]) * z / camera["fy"], z), axis=-1)
@@ -89,9 +114,22 @@ def segment_depth(
     central = (abs(x - w / 2) < w / 3) & (abs(y - h / 2) < h * 0.45)
     normal, offset = fit_plane(xyz[central & valid])
     height = offset - xyz @ normal
-    mask = (valid & (height >= height_mm)).astype(np.uint8)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+    seed = cv2.morphologyEx((valid & (height >= height_mm)).astype(np.uint8), cv2.MORPH_OPEN, kernel)
+    mask: NDArray[Any]
+    if height_low_mm < height_mm and grow_max_px > 0:
+        # Hysteresis: keep low-threshold regions only near a strong seed region.
+        candidate = cv2.morphologyEx((valid & (height >= height_low_mm)).astype(np.uint8), cv2.MORPH_OPEN, kernel)
+        grow = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow_max_px + 1, 2 * grow_max_px + 1))
+        mask = ((candidate > 0) & (cv2.dilate(seed, grow) > 0)).astype(np.uint8)
+    else:
+        mask = seed
+    roi = settings.get("roi_xyxy") if roi_xyxy is None else roi_xyxy
+    x0, y0, x1, y1 = _roi_bounds(roi, w, h)
+    if not (x0 == 0 and y0 == 0 and x1 == w and y1 == h):
+        region = np.zeros((h, w), dtype=bool)
+        region[y0:y1, x0:x1] = True
+        mask = (mask.astype(bool) & region).astype(np.uint8)
     count, components = cv2.connectedComponents(mask)
     labels = np.asarray(components, dtype=np.int32)
     # Local projected area parallel to the image plane, with z in millimetres.
@@ -146,9 +184,17 @@ def project_labels(labels: NDArray[Any], xyz: FloatArray, capture: Record) -> ND
     return result
 
 
-def refine(bgr: ImageArray, projected: NDArray[Any]) -> NDArray[Any]:
-    """Grow each projected core with local GrabCut in chroma and brightness."""
-    pad = 75
+def refine(bgr: ImageArray, projected: NDArray[Any], *, band_px: int = 20) -> NDArray[Any]:
+    """Preserve the projected depth mask and refine only a narrow boundary band.
+
+    Every projected pixel is a sure-foreground GrabCut seed and is kept in the
+    final result, so colour refinement can only add plausible boundary pixels
+    instead of shrinking a correctly detected depth silhouette. A background
+    ring ``band_px`` pixels wide around each instance is marked as probable
+    background; pixels farther away are sure background.
+    """
+    if band_px < 0:
+        raise ValueError("band_px 不能为负数")
     kernel = np.ones((3, 3), np.uint8)
     b, g, r = cv2.split(bgr.astype(np.float32))
     red_blue = 3 * (r - b)
@@ -157,25 +203,26 @@ def refine(bgr: ImageArray, projected: NDArray[Any]) -> NDArray[Any]:
     features = np.clip(features, 0, 255).astype(np.uint8)
     result = np.zeros_like(projected)
     best = np.full(projected.shape, np.inf)
+    height, width = projected.shape
     for label in np.unique(projected[projected > 0]):
         mask = (projected == label).astype(np.uint8)
         x, y, w, h = cv2.boundingRect(mask)
-        roi = np.s_[max(0, y - pad) : y + h + pad, max(0, x - pad) : x + w + pad]
+        y0, y1 = max(0, y - band_px), min(height, y + h + band_px)
+        x0, x1 = max(0, x - band_px), min(width, x + w + band_px)
+        roi = np.s_[y0:y1, x0:x1]
         mask = cv2.morphologyEx(mask[roi], cv2.MORPH_CLOSE, kernel)
         inner = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
         outer = cv2.distanceTransform(1 - mask, cv2.DIST_L2, 5)
-        seed = np.where(outer < 60, cv2.GC_PR_BGD, cv2.GC_BGD).astype(np.uint8)
-        seed[inner > np.max(inner) * 0.5] = cv2.GC_PR_FGD
-        core = inner > np.max(inner) * 0.65
-        seed[core] = cv2.GC_FGD
+        seed = np.full(mask.shape, cv2.GC_BGD, dtype=np.uint8)
+        seed[mask > 0] = cv2.GC_FGD
+        seed[(outer > 0) & (outer <= band_px)] = cv2.GC_PR_BGD
         candidate = mask > 0
-        if core.sum() >= 5 and (seed == cv2.GC_BGD).sum() >= 5:
+        if (seed == cv2.GC_FGD).sum() >= 5 and (seed == cv2.GC_PR_BGD).sum() >= 5:
             cv2.setRNGSeed(42)
             cv2.grabCut(
                 features[roi], seed, (0, 0, 0, 0), np.zeros((1, 65)), np.zeros((1, 65)), 4, cv2.GC_INIT_WITH_MASK
             )
-            _, parts = cv2.connectedComponents(seed % 2)
-            candidate = parts == np.argmax(np.bincount(np.asarray(parts[core], dtype=np.int32)))
+            candidate = ((seed == cv2.GC_FGD) | (seed == cv2.GC_PR_FGD)) | (mask > 0)
         distance = outer - inner
         take = candidate & (distance < best[roi])
         best[roi][take] = distance[take]
@@ -209,9 +256,10 @@ def segment_food(
     rgb: NDArray[Any],
     *,
     color_order: str = "RGB",
-    config: str | Path = DEFAULT_CONFIG,
+    config: str | Path | Record = DEFAULT_CONFIG,
     height_mm: float | None = None,
     min_area_mm2: float | None = None,
+    roi_xyxy: Sequence[float] | None = None,
 ) -> SegmentationResult:
     """Segment a synchronized pair of raw Z16 and RGB8 arrays without saving files.
 
@@ -228,11 +276,17 @@ def segment_food(
     if color_order not in ("RGB", "BGR"):
         raise ValueError("color_order 必须是 RGB 或 BGR")
     labels, xyz = segment_depth(
-        depth, capture["streams"]["depth"], height_mm, min_area_mm2, settings=capture["segmentation"]
+        depth,
+        capture["streams"]["depth"],
+        height_mm,
+        min_area_mm2,
+        settings=capture["segmentation"],
+        roi_xyxy=roi_xyxy,
     )
     projected = project_labels(labels, xyz, capture)
     bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR) if color_order == "RGB" else rgb
-    return SegmentationResult(labels, projected, refine(np.asarray(bgr, dtype=np.uint8), projected))
+    band = int(capture["segmentation"].get("refine_band_px", 20))
+    return SegmentationResult(labels, projected, refine(np.asarray(bgr, dtype=np.uint8), projected, band_px=band))
 
 
 def find_pair(folder: Path) -> tuple[Path, Path]:
@@ -262,6 +316,7 @@ def run(
     config: str | Path = DEFAULT_CONFIG,
     depth: str | Path | None = None,
     rgb: str | Path | None = None,
+    roi: Sequence[int] | None = None,
 ) -> None:
     if (depth is None) != (rgb is None):
         raise ValueError("--depth 和 --rgb 需要同时指定")
@@ -271,7 +326,15 @@ def run(
     color = cv2.imread(str(rgb), cv2.IMREAD_COLOR)
     if raw is None or color is None:
         raise FileNotFoundError(f"无法读取图像 {depth} 或 {rgb}")
-    result = segment_food(raw, color, color_order="BGR", config=config, height_mm=height_mm, min_area_mm2=min_area_mm2)
+    result = segment_food(
+        raw,
+        color,
+        color_order="BGR",
+        config=config,
+        height_mm=height_mm,
+        min_area_mm2=min_area_mm2,
+        roi_xyxy=roi,
+    )
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
 
@@ -311,6 +374,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--rgb", type=Path, help="原始彩色图路径")
     parser.add_argument("--height-mm", type=float)
     parser.add_argument("--min-area-mm2", type=float, help="最小连通域投影面积（mm²）")
+    parser.add_argument("--roi", nargs=4, type=int, metavar=("X0", "Y0", "X1", "Y1"), help="像素坐标 ROI 矩形")
     args = parser.parse_args(argv)
     run(**vars(args))
 

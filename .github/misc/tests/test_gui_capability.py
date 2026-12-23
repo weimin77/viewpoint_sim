@@ -85,6 +85,7 @@ def _copy_template(dest: Path) -> Path:
             "local",
             "real_robot_control",
             "real_viewpoint_planning",
+            "segment",
             "robot_config.json",
             "*.local.json",
             ".mypy_cache",

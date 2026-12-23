@@ -77,3 +77,6 @@ Thumbs.db
 robot_config.json
 workstation.local.json
 planning.local.json
+
+# Legacy project scripts and local capture datasets
+/segment/

@@ -17,10 +17,11 @@ python docs/build.py
 
 | 主题 | 文档 |
 |---|---|
-| 第一次运行 | [安装与采集](sphinx/source/components/start.rst) · [Web GUI](sphinx/source/components/web.rst) |
-| 原理和参数 | [坐标变换](sphinx/source/components/frames.rst) · [采样与关节路径](sphinx/source/components/planning.rst) |
-| 实验验收 | [六视点对比](sphinx/source/export.rst) · [图像格式与复核](sphinx/source/components/data.rst) |
-| 二次开发 | [Python 接口及 D405 分割](sphinx/source/components/api.rst) · [常见问题](sphinx/source/components/troubleshooting.rst) |
+| 第一次运行 | [安装与采集](sphinx/source/components/start.rst) · [命令参考](sphinx/source/components/cli.rst) · [Web GUI](sphinx/source/components/web.rst) |
+| 原理和参数 | [坐标变换](sphinx/source/components/frames.rst) · [配置参考](sphinx/source/components/config.rst) · [采样与关节路径](sphinx/source/components/planning.rst) |
+| 标定与实机 | [手眼标定](sphinx/source/components/calibration.rst) · [实机工作站](sphinx/source/components/workstation.rst) · [实机采集与安全](sphinx/source/components/real_robot.rst) |
+| 实验验收 | [六视点对比](sphinx/source/export.rst) · [图像格式与复核](sphinx/source/components/data.rst) · [D405 分割](sphinx/source/components/segmentation.rst) |
+| 二次开发 | [Python 接口](sphinx/source/components/api.rst) · [已知限制](sphinx/source/components/limitations.rst) · [常见问题](sphinx/source/components/troubleshooting.rst) |
 | 维护与验证 | [公开接口](sphinx/source/reference/api.rst) · [开发检查](sphinx/source/reference/development.rst) |
 
 ## 重新生成演示数据
@@ -33,6 +34,8 @@ viewpoint web --config docs/sphinx/source/demo.json --speed 5
 打开 http://127.0.0.1:8765/ 并点击“运行仿真采集”。本次演示未连接实机。采集动图保留了浏览器左栏与中央面板，结果动图来自逐次点击 `report.html` 的下一张按钮。静态投影来自视点子目录的 `overlay.png`。更新截图时请同时核对 `views.json` 中的视点编号和表格数字。
 
 ## 模块与迁移说明
+
+模块划分与文件位置的精简说明保留在本页；配置字段见 Sphinx 手册的[配置参考](sphinx/source/components/config.rst)，命令行工具见[命令参考](sphinx/source/components/cli.rst)。
 
 项目采用 src 目录、延迟导入、配置校验和构建后端。一个 wheel 提供以下模块，使用方可以按需选择依赖。
 
@@ -50,6 +53,8 @@ viewpoint web --config docs/sphinx/source/demo.json --speed 5
 | 仿真与实机应用服务 | viewpoint.service | 渲染线程、回放状态、工作站配置与采集 |
 
 ## 离线调用
+
+完整的接口说明见 Sphinx 手册的[公开接口](sphinx/source/reference/api.rst)。
 
 ```python
 from viewpoint import ViewpointPlanner
@@ -77,6 +82,8 @@ print(frame_report())
 | 当前工作站的规划配置 | local/planning.local.json |
 | 实机接入示例 | src/viewpoint/configs/robot_config.example.json |
 | 实机控制器配置与界面设置 | local/robot_config.json 和 local/workstation.local.json |
+| 仿真裁剪样例 | src/viewpoint/configs/jitter_and_crop.json |
+| 仿真手眼安装矩阵 | src/viewpoint/configs/default.json（camera.T_FC） |
 | D405 分割参数 | src/viewpoint/perception/config.json |
 
 运行时的相对路径从当前工作目录计算。没有本地规划文件时，工作站使用包内初始值，保存后使用本地文件。迁移已有工位时请核对实测手眼矩阵、TCP、基座、关节映射和控制器地址。原仓库的现场配置和采集数据没有自动复制。

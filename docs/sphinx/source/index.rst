@@ -32,7 +32,7 @@ myCobot Pro 630 的相机装在腕部。怎样从多个方向拍全食材，同�
 * **查命令和参数**　见 :doc:`components/cli`，包括各子命令默认值、模块工具和退出码。
 * **验收数据**　参照 :doc:`export` 比较不同高度的仿真图像与指标，再用 :doc:`components/data` 复核每一帧。
 * **调整算法**　先核对 :doc:`components/frames` 中的单位和 :doc:`components/config` 中的字段，再用 :doc:`components/planning` 中的拒绝原因定位约束。
-* **复用模块**　见 :doc:`components/api` 中的 Python 接口和 :doc:`components/segmentation` 中的 D405 算法。
+* **复用模块**　见 :doc:`components/api` 中的 Python 接口和 :doc:`components/segmentation` 中的分割算法。
 * **接实机**　按 :doc:`components/calibration` 标定，再用 :doc:`components/workstation` 与 :doc:`components/real_robot` 核对现场流程和安全边界。
 
 .. toctree::

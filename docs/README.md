@@ -20,7 +20,7 @@ python docs/build.py
 | 第一次运行 | [安装与采集](sphinx/source/components/start.rst) · [命令参考](sphinx/source/components/cli.rst) · [Web GUI](sphinx/source/components/web.rst) |
 | 原理和参数 | [坐标变换](sphinx/source/components/frames.rst) · [配置参考](sphinx/source/components/config.rst) · [采样与关节路径](sphinx/source/components/planning.rst) |
 | 标定与实机 | [手眼标定](sphinx/source/components/calibration.rst) · [实机工作站](sphinx/source/components/workstation.rst) · [实机采集与安全](sphinx/source/components/real_robot.rst) |
-| 实验验收 | [六视点对比](sphinx/source/export.rst) · [图像格式与复核](sphinx/source/components/data.rst) · [D405 分割](sphinx/source/components/segmentation.rst) |
+| 实验验收 | [六视点对比](sphinx/source/export.rst) · [图像格式与复核](sphinx/source/components/data.rst) · [分割算法](sphinx/source/components/segmentation.rst) |
 | 二次开发 | [Python 接口](sphinx/source/components/api.rst) · [已知限制](sphinx/source/components/limitations.rst) · [常见问题](sphinx/source/components/troubleshooting.rst) |
 | 维护与验证 | [公开接口](sphinx/source/reference/api.rst) · [开发检查](sphinx/source/reference/development.rst) |
 

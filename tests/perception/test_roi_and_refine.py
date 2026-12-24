@@ -70,3 +70,30 @@ def test_hysteresis_grows_only_near_strong_region():
     assert labels.max() == 1
     assert labels[55, 40] == 1
     assert labels[85, 90] == 0
+
+
+def test_frame_strip_filter_preserves_compact_and_interior_objects():
+    camera = dict(height=180, width=280, ppx=140, ppy=90, fx=250, fy=250, depth_scale_m=0.0001)
+    raw = np.full((180, 280), 4000, np.uint16)
+    raw[30:160, :18] = 3600
+    raw[45:85, -40:] = 3600
+    raw[110:128, 80:210] = 3600
+    labels, _ = food_mask.segment_depth(raw, camera, min_area_mm2=100)
+    assert labels.max() == 2
+    assert not labels[:, :18].any()
+    assert labels[60, -1] and labels[120, 150]
+
+
+def test_refine_extends_connected_end_within_limit():
+    projected = np.zeros((160, 300), np.uint16)
+    projected[60:100, 100:220] = 1
+    bgr = np.full((160, 300, 3), 35, np.uint8)
+    bgr[60:100, 60:220] = (100, 130, 150)
+    bgr[60:100, 235:255] = (100, 130, 150)
+    narrow = food_mask.refine(bgr, projected, band_px=20)
+    extended = food_mask.refine(bgr, projected, band_px=60)
+    assert narrow[80, 65] == 0
+    assert extended[80, 65] == 1
+    assert extended[80, 245] == 0
+    assert np.all(extended[projected > 0] == 1)
+    np.testing.assert_array_equal(food_mask.refine(bgr, projected, band_px=0), projected)

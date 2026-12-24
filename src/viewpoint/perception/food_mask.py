@@ -136,6 +136,15 @@ def segment_depth(
     pixel_mm2 = z**2 / (camera["fx"] * camera["fy"])
     areas_mm2 = np.bincount(labels.ravel(), weights=pixel_mm2.ravel(), minlength=count)
     keep = np.flatnonzero(areas_mm2[1:] >= min_area_mm2) + 1
+    # A tray rim forms an elongated strip running along the image boundary.
+    # Check real frame edges only, not the artificial edges of a cropped ROI.
+    border = np.concatenate((labels[0], labels[-1], labels[1:-1, 0], labels[1:-1, -1]))
+    contacts = np.bincount(border, minlength=count)
+    for component in keep[contacts[keep] > 0]:
+        points = cv2.findNonZero((labels == component).astype(np.uint8))
+        short, long = sorted(cv2.minAreaRect(points)[1])
+        if long > 3 * short and contacts[component] >= 0.2 * long:
+            keep = keep[keep != component]
     lookup = np.zeros(count, np.uint16)
     lookup[keep] = np.arange(1, len(keep) + 1)
     return lookup[labels], xyz
@@ -184,48 +193,81 @@ def project_labels(labels: NDArray[Any], xyz: FloatArray, capture: Record) -> ND
     return result
 
 
-def refine(bgr: ImageArray, projected: NDArray[Any], *, band_px: int = 20) -> NDArray[Any]:
-    """Preserve the projected depth mask and refine only a narrow boundary band.
+def _end_zone(mask: NDArray[Any], outer: NDArray[Any], limit: int) -> NDArray[Any]:
+    """Extend the search along the long axis where thin ends can lose depth."""
+    (cx, cy), (w, h), angle = cv2.minAreaRect(cv2.findNonZero(mask))
+    if w < h:
+        w, h, angle = h, w, angle + 90
+    if h <= 0 or w < 1.6 * h or limit <= 20:
+        return np.zeros_like(mask, dtype=bool)
+    theta = np.deg2rad(angle)
+    y, x = np.ogrid[: mask.shape[0], : mask.shape[1]]
+    along = (x - cx) * np.cos(theta) + (y - cy) * np.sin(theta)
+    across = -(x - cx) * np.sin(theta) + (y - cy) * np.cos(theta)
+    zone = (abs(along) > 0.42 * w) & (abs(across) < 0.95 * h) & (outer < min(limit, round(w * 0.52)))
+    return np.asarray(zone, dtype=bool)
 
-    Every projected pixel is a sure-foreground GrabCut seed and is kept in the
-    final result, so colour refinement can only add plausible boundary pixels
-    instead of shrinking a correctly detected depth silhouette. A background
-    ring ``band_px`` pixels wide around each instance is marked as probable
-    background; pixels farther away are sure background.
-    """
+
+def refine(bgr: ImageArray, projected: NDArray[Any], *, band_px: int = 160) -> NDArray[Any]:
+    """Keep projected labels and add connected colour evidence near each instance."""
     if band_px < 0:
         raise ValueError("band_px 不能为负数")
-    kernel = np.ones((3, 3), np.uint8)
+    result = projected.copy()
+    if not band_px or not projected.any():
+        return result
     b, g, r = cv2.split(bgr.astype(np.float32))
-    red_blue = 3 * (r - b)
-    green_blue = 1000 * (g - b) / (g + 10)
-    features = np.stack((128 + red_blue, 128 + green_blue, g), axis=-1)
+    features = np.stack((128 + 4 * (r - b), 128 + 800 * (g - b) / (g + 10), g), axis=-1)
     features = np.clip(features, 0, 255).astype(np.uint8)
-    result = np.zeros_like(projected)
+    # A weak prior for smooth, warm surfaces against cool, reflective surroundings.
+    variance = cv2.blur(g * g, (7, 7)) - cv2.blur(g, (7, 7)) ** 2
+    chroma = cv2.blur(r - b, (5, 5))
+    smooth_warm = (variance < 15**2) & (r > b) & (g > b)
     best = np.full(projected.shape, np.inf)
     height, width = projected.shape
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
     for label in np.unique(projected[projected > 0]):
         mask = (projected == label).astype(np.uint8)
-        x, y, w, h = cv2.boundingRect(mask)
-        y0, y1 = max(0, y - band_px), min(height, y + h + band_px)
-        x0, x1 = max(0, x - band_px), min(width, x + w + band_px)
-        roi = np.s_[y0:y1, x0:x1]
-        mask = cv2.morphologyEx(mask[roi], cv2.MORPH_CLOSE, kernel)
-        inner = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
         outer = cv2.distanceTransform(1 - mask, cv2.DIST_L2, 5)
+        ends = _end_zone(mask, outer, band_px)
+        search = ((outer <= min(20, band_px)) | ends) & (projected == 0)
+        if search.sum() < 5 or mask.sum() < 5:
+            continue
         seed = np.full(mask.shape, cv2.GC_BGD, dtype=np.uint8)
-        seed[mask > 0] = cv2.GC_FGD
-        seed[(outer > 0) & (outer <= band_px)] = cv2.GC_PR_BGD
-        candidate = mask > 0
-        if (seed == cv2.GC_FGD).sum() >= 5 and (seed == cv2.GC_PR_BGD).sum() >= 5:
-            cv2.setRNGSeed(42)
-            cv2.grabCut(
-                features[roi], seed, (0, 0, 0, 0), np.zeros((1, 65)), np.zeros((1, 65)), 4, cv2.GC_INIT_WITH_MASK
-            )
-            candidate = ((seed == cv2.GC_FGD) | (seed == cv2.GC_PR_FGD)) | (mask > 0)
-        distance = outer - inner
-        take = candidate & (distance < best[roi])
-        best[roi][take] = distance[take]
+        seed[search] = cv2.GC_PR_BGD
+        seed[search & ends & smooth_warm] = cv2.GC_PR_FGD
+        seed[mask > 0] = cv2.GC_PR_FGD
+        inner = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
+        seed[inner > min(10, inner.max() * 0.65)] = cv2.GC_FGD
+        # Include a ring of known background for fitting the colour models.
+        x, y, w, h = cv2.boundingRect(seed)
+        roi = np.s_[max(0, y - 16) : min(height, y + h + 16), max(0, x - 16) : min(width, x + w + 16)]
+        if (seed[roi] == cv2.GC_BGD).sum() < 5:
+            continue
+        cv2.setRNGSeed(42)
+        cv2.grabCut(
+            features[roi], seed[roi], (0, 0, 0, 0), np.zeros((1, 65)), np.zeros((1, 65)), 3, cv2.GC_INIT_WITH_MASK
+        )
+        # Reject high-contrast reflections away from the measured silhouette.
+        foreground = seed[roi] % 2
+        foreground[(outer[roi] > 20) & (variance[roi] > 20**2)] = 0
+        # Far from the measured edge require colour support when the local
+        # background and the object have distinguishable colour temperatures.
+        ring = (outer > 20) & (outer < 70) & (projected == 0)
+        if ends.any() and ring.any():
+            center = np.median(chroma[mask > 0])
+            contrast = center - np.median(chroma[ring])
+            if abs(contrast) > 10:
+                unlike = (center - chroma[roi]) * np.sign(contrast) > max(8, abs(contrast) / 2)
+                foreground[(outer[roi] > 20) & unlike] = 0
+        # Test overlap before dilation so a thin bridge cannot attach debris.
+        cleaned = cv2.erode(foreground, kernel)
+        count, parts = cv2.connectedComponents(cleaned)
+        overlap = np.bincount(parts[mask[roi] > 0], minlength=count)
+        attached = overlap >= 0.05 * mask.sum()
+        attached[0] = False
+        connected = cv2.dilate(attached[parts].astype(np.uint8), kernel) > 0
+        take = connected & search[roi] & (outer[roi] < best[roi])
+        best[roi][take] = outer[roi][take]
         result[roi][take] = label
     return result
 
@@ -285,7 +327,7 @@ def segment_food(
     )
     projected = project_labels(labels, xyz, capture)
     bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR) if color_order == "RGB" else rgb
-    band = int(capture["segmentation"].get("refine_band_px", 20))
+    band = int(capture["segmentation"].get("refine_band_px", 160))
     return SegmentationResult(labels, projected, refine(np.asarray(bgr, dtype=np.uint8), projected, band_px=band))
 
 

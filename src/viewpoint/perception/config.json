@@ -59,7 +59,7 @@
     "min_area_mm2": 1600,
     "height_low_mm": 12,
     "grow_max_px": 40,
-    "refine_band_px": 20,
+    "refine_band_px": 160,
     "roi_xyxy": null
   }
 }
